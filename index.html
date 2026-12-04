@@ -884,6 +884,17 @@ body::after {
 .blackout[hidden] { display: none; }
 .blackout-hint { color: #2b2b2b; font-size: 12px; letter-spacing: .08em; pointer-events: none; opacity: 1; transition: opacity .7s ease .5s; }
 .blackout.is-idle .blackout-hint { opacity: 0; }
+/* 黑屏期间只保留纯黑层：停掉所有动画与背景渐变，其余节点不参与渲染 */
+html.is-blackout::before,
+html.is-blackout body::before,
+html.is-blackout body::after { display: none !important; }
+html.is-blackout body > *:not(#blackout) { display: none !important; }
+html.is-blackout *, html.is-blackout *::before, html.is-blackout *::after { animation: none !important; }
+/* 空转运行时全页去开销：停掉背景渐变常驻动画 */
+html.is-low-power::before,
+html.is-low-power body::before,
+html.is-low-power body::after { display: none !important; }
+html.is-low-power *, html.is-low-power *::before, html.is-low-power *::after { animation: none !important; }
 </style>
 </head>
 <body>
@@ -2808,6 +2819,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     document.body.style.width = '100%';
     document.body.style.overflow = 'hidden';
     blackoutEl.hidden = false;
+    document.documentElement.classList.add('is-blackout');
+    if (state.idle && state.uiTimer) { clearInterval(state.uiTimer); state.uiTimer = null; }
     try { blackoutEl.focus({ preventScroll: true }); } catch (e) {}
     blackoutHint.hidden = false;
     blackoutEl.classList.remove('is-idle');
@@ -2820,6 +2833,11 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     burn.active = false;
     clearTimeout(burn.timer);
     blackoutEl.hidden = true;
+    document.documentElement.classList.remove('is-blackout');
+    if (state.idle && state.running && !state.uiTimer) {
+      state.uiTimer = setInterval(idleClock, 60000);
+      updateMetrics();
+    }
     blackoutHint.hidden = true;
     blackoutEl.classList.remove('is-idle');
     burn.fsByUs = false;
@@ -3218,6 +3236,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   }
 
   function enterIdleProtection() {
+    document.documentElement.classList.add('is-low-power');
     if (state.autoStart) {
       state.autoStart = false;
       el.optAutoStart.checked = false;
@@ -3284,14 +3303,24 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     if (!idle) {
       for (var i = 0; i < state.threads; i++) startWorker();
     }
-    state.uiTimer = setInterval(tick, 1000);
-    state.chartTimer = setInterval(sample, 1000);
-    startChartAnimation();
+    if (idle) {
+      state.uiTimer = setInterval(idleClock, 60000);
+    } else {
+      state.uiTimer = setInterval(tick, 1000);
+      state.chartTimer = setInterval(sample, 1000);
+      startChartAnimation();
+    }
     state.wakeAutoReleased = false;
     updateWakeLockUI();
     syncWakeLock();
     keepAliveSync();
     scheduleAutoBurn();
+  }
+
+  // 空转时不跑每秒统计与图表，只在未黑屏时每分钟刷新一次计时
+  function idleClock() {
+    if (!state.running || !state.idle || burn.active) return;
+    updateMetrics();
   }
 
   function startChartAnimation() {
@@ -3317,6 +3346,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     else exitBurnFullscreen();
     state.running = false;
     state.idle = false;
+    document.documentElement.classList.remove('is-low-power');
     state.lastTime = Date.now();
     if (state.controller) {
       try { state.controller.abort(); } catch (e) {}

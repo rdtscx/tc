@@ -1,6 +1,6 @@
 /* 流量消耗器 · 本地缓存 Service Worker
    仅缓存本站同源框架资源，不拦截任何跨域测速流量。 */
-var VERSION = 'tc-shell-v2';
+var VERSION = 'tc-shell-v3';
 var CACHE = 'tc-cache-' + VERSION;
 var ROOT_URL = new URL('./', self.location).href;
 var SHELL_URL = new URL('./index.html', self.location).href;
