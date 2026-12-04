@@ -2279,7 +2279,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     el.sourceName.textContent = item.label || '自定义链接';
     el.corsTag.hidden = !item.url || !isCors(item.url);
     if (item.idle) {
-      el.sourceUrl.textContent = '不请求任何资源 · 保持屏幕常亮与防烧屏黑屏';
+      el.sourceUrl.textContent = '不请求资源，点击运行保持屏幕常亮并防烧屏';
       el.customUrl.value = '';
       document.getElementById('openCurrent').removeAttribute('href');
       document.getElementById('openCurrent').setAttribute('aria-disabled', 'true');
