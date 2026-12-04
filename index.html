@@ -997,14 +997,14 @@ html.is-low-power *, html.is-low-power *::before, html.is-low-power *::after { a
     </div>
 
     <div class="settings-row">
-      <div class="thread-box">
+      <div class="thread-box" id="threadBox">
         <div class="setting-head"><span>运行线程</span><b id="threadValue">8</b></div>
         <div class="range-line">
           <input id="threadRange" type="range" min="1" max="32" step="1" value="8" aria-label="运行线程">
           <span class="range-value" id="threadValueText">8</span>
         </div>
       </div>
-      <div class="limit-box">
+      <div class="limit-box" id="limitBox">
         <div class="setting-head"><span>目标流量</span><span>0 = 不限</span></div>
         <div class="limit-line">
           <input id="limitInput" type="number" min="0" step="0.01" value="0" inputmode="decimal" aria-label="目标流量">
@@ -1013,6 +1013,17 @@ html.is-low-power *, html.is-low-power *::before, html.is-low-power *::after { a
             <option value="MB" selected>MB</option>
             <option value="GB">GB</option>
             <option value="TB">TB</option>
+          </select>
+        </div>
+      </div>
+      <div class="limit-box" id="idleBox" hidden>
+        <div class="setting-head"><span>亮屏计时</span><span>0 = 不限</span></div>
+        <div class="limit-line">
+          <input id="idleInput" type="number" min="0" step="1" value="0" inputmode="numeric" aria-label="亮屏计时">
+          <select id="idleUnit" aria-label="计时单位">
+            <option value="s">秒</option>
+            <option value="m" selected>分钟</option>
+            <option value="h">小时</option>
           </select>
         </div>
       </div>
@@ -1192,6 +1203,9 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     mode: 'stream',
     running: false,
     idle: false,
+    idleTargetMs: 0,
+    idleDeadline: 0,
+    idleEndTimer: 0,
     total: 0,
     startTime: 0,
     lastBytes: 0,
@@ -1275,6 +1289,11 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     threadValueText: document.getElementById('threadValueText'),
     limitInput: document.getElementById('limitInput'),
     limitUnit: document.getElementById('limitUnit'),
+    threadBox: document.getElementById('threadBox'),
+    limitBox: document.getElementById('limitBox'),
+    idleBox: document.getElementById('idleBox'),
+    idleInput: document.getElementById('idleInput'),
+    idleUnit: document.getElementById('idleUnit'),
     settingsBtn: document.getElementById('settingsBtn'),
     settingsPopover: document.getElementById('settingsPopover'),
     optAutoStart: document.getElementById('optAutoStart'),
@@ -1416,6 +1435,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   var SETTINGS_KEY = 'traffic.consumer.settings.v1';
   var CUSTOM_KEY = 'traffic.consumer.customSources.v1';
   var UNIT_BYTES = { KB: 1024, MB: 1024 * 1024, GB: 1024 * 1024 * 1024, TB: 1024 * 1024 * 1024 * 1024 };
+  var IDLE_UNITS = { s: 1000, m: 60000, h: 3600000 };
 
   function loadSettings() {
     try {
@@ -1433,6 +1453,14 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     return Math.round(v * 1000) / 1000;
   }
 
+  function idleTargetValue() {
+    var v = parseFloat(el.idleInput.value);
+    if (!isFinite(v) || v <= 0) return 0;
+    var f = IDLE_UNITS[el.idleUnit.value] || 60000;
+    // setTimeout 超过 2^31-1 毫秒会溢出成立即触发，上限按约 24.8 天封顶
+    return Math.min(2147483647, Math.max(1000, Math.round(v * f)));
+  }
+
   function saveSettings() {
     if (!state.hydrated) return;
     try {
@@ -1445,6 +1473,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
         threads: state.threads,
         limitValue: limitValueOf(),
         limitUnit: state.limitUnit,
+        idleValue: Number(el.idleInput.value) || 0,
+        idleUnit: el.idleUnit.value,
         autoStart: !!state.autoStart,
         keepAlive: !!state.keepAlive,
         burnIn: !!state.burnIn,
@@ -1479,6 +1509,9 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     el.limitUnit.value = unit;
     var lim = d.v >= 2 ? Number(d.limitValue) : Number(d.limitMb);
     if (isFinite(lim)) el.limitInput.value = String(Math.max(0, Math.round(lim * 1000) / 1000));
+    el.idleUnit.value = IDLE_UNITS[d.idleUnit] ? d.idleUnit : 'm';
+    var idleVal = Number(d.idleValue);
+    if (isFinite(idleVal)) el.idleInput.value = String(Math.max(0, Math.round(idleVal)));
     state.autoStart = !!d.autoStart;
     state.keepAlive = !!d.keepAlive;
     state.burnIn = !!d.burnIn;
@@ -1509,6 +1542,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     el.customUrl.value = '';
     el.limitInput.value = '0';
     el.limitUnit.value = 'MB';
+    el.idleInput.value = '0';
+    el.idleUnit.value = 'm';
     el.optAutoStart.checked = false;
     el.optKeepAlive.checked = false;
     el.optBurnIn.checked = false;
@@ -2291,6 +2326,15 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     }
     document.getElementById('copyCurrent').setAttribute('data-url', item.url);
     document.getElementById('sourceCount').textContent = '共 ' + ALL.length + ' 条 · ' + kindCount() + ' 类';
+    updateSettingsRows();
+  }
+
+  // 空转只保留亮屏计时，下载线程与目标流量在这里不适用
+  function updateSettingsRows() {
+    var idle = !!(state.current && state.current.idle);
+    el.threadBox.hidden = idle;
+    el.limitBox.hidden = idle;
+    el.idleBox.hidden = !idle;
   }
 
   function idleOptionHtml() {
@@ -2717,8 +2761,9 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     paintMetrics();
 
     var sub;
-    if (state.limitBytes) sub = '目标 ' + formatLimitText(state.limitBytes);
-    else if (state.running) sub = state.idle ? '无链接空转 · 不消耗流量' : (state.mode === 'element' ? '估算流量 · 持续加载' : '持续下载中');
+    if (state.idle && state.running) sub = '无链接空转 · 不消耗流量';
+    else if (state.limitBytes) sub = '目标 ' + formatLimitText(state.limitBytes);
+    else if (state.running) sub = state.mode === 'element' ? '估算流量 · 持续加载' : '持续下载中';
     else if (state.total) sub = state.mode === 'element' ? '估算流量 · 已停止' : '测试已停止';
     else sub = '等待开始';
     el.totalSub.textContent = sub;
@@ -2730,7 +2775,17 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     var stable = state.limitBytes ? (state.tsRateBps || (state.running ? 0 : trimmedRateBps())) : 0;
     var rate = stable > 0 ? stable : avg;
     var timeSub;
-    if (state.limitBytes) {
+    if (state.idle) {
+      if (state.idleTargetMs && state.idleDeadline) {
+        el.timeLabel.textContent = '剩余时间';
+        el.timeValue.textContent = formatClock(Math.max(0, state.idleDeadline - Date.now()));
+        timeSub = '目标 ' + formatClock(state.idleTargetMs) + ' · ' + formatWallClock(state.idleDeadline) + ' 熄屏';
+      } else {
+        el.timeLabel.textContent = '时间';
+        el.timeValue.textContent = formatClock(elapsed);
+        timeSub = '无链接空转 · 保持页面在前台';
+      }
+    } else if (state.limitBytes) {
       el.timeLabel.textContent = '剩余时间';
       var remainBytes = Math.max(0, state.limitBytes - state.total);
       if (state.total >= state.limitBytes) {
@@ -2760,7 +2815,9 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
 
     if (el.rateNote) {
       var win = state.limitBytes ? trimmedWindowSize() : 0;
-      if (!state.limitBytes) {
+      if (state.idle) {
+        el.rateNote.innerHTML = '亮屏计时：到点自动关闭屏幕常亮，空转期间不产生流量';
+      } else if (!state.limitBytes) {
         el.rateNote.innerHTML = '倒计时基准：未设目标流量，图表显示最近 60 秒每秒速率';
       } else if (win) {
         el.rateNote.innerHTML = '倒计时基准 <b>' + (stable / 1048576).toFixed(2) +
@@ -3248,7 +3305,6 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     el.optBurnIn.checked = true;
     updateWakeLockUI();
     saveSettings();
-    toast('无链接空转：屏幕常亮与防烧屏黑屏已开启');
   }
 
   function startTest(trigger) {
@@ -3266,9 +3322,18 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       }
     }
     state.idle = idle;
-    if (idle) enterIdleProtection();
-    else toast(networkUsageText());
-    updateLimit();
+    if (idle) {
+      state.idleTargetMs = idleTargetValue();
+      state.limitBytes = 0;
+      enterIdleProtection();
+      toast(state.idleTargetMs
+        ? '无链接空转：屏幕常亮与防烧屏已开启，' + formatClock(state.idleTargetMs) + ' 后自动允许息屏'
+        : '无链接空转：屏幕常亮与防烧屏已开启');
+    } else {
+      state.idleTargetMs = 0;
+      toast(networkUsageText());
+      updateLimit();
+    }
     state.running = true;
     state.total = 0;
     shownMetrics.total = 0;
@@ -3277,6 +3342,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     state.lastBytes = 0;
     state.lastTime = Date.now();
     state.startTime = Date.now();
+    state.idleDeadline = state.idleTargetMs ? state.startTime + state.idleTargetMs : 0;
     state.speedBps = 0;
     state.peakBps = 0;
     state.requests = 0;
@@ -3304,7 +3370,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       for (var i = 0; i < state.threads; i++) startWorker();
     }
     if (idle) {
-      state.uiTimer = setInterval(idleClock, 60000);
+      state.uiTimer = setInterval(idleClock, state.idleTargetMs ? 1000 : 60000);
+      if (state.idleTargetMs) state.idleEndTimer = setTimeout(idleTimerEnd, state.idleTargetMs);
     } else {
       state.uiTimer = setInterval(tick, 1000);
       state.chartTimer = setInterval(sample, 1000);
@@ -3317,10 +3384,40 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     scheduleAutoBurn();
   }
 
-  // 空转时不跑每秒统计与图表，只在未黑屏时每分钟刷新一次计时
+  // 空转时不跑每秒统计与图表，黑屏期间也不刷新；带亮屏计时时每秒只改时间文字
   function idleClock() {
     if (!state.running || !state.idle || burn.active) return;
-    updateMetrics();
+    paintIdleClock();
+  }
+
+  function paintIdleClock() {
+    var now = Date.now();
+    var elapsed = now - state.startTime;
+    el.runtime.textContent = formatClock(elapsed);
+    if (state.idleTargetMs) {
+      el.timeValue.textContent = formatClock(Math.max(0, state.idleDeadline - now));
+      el.timeSub.textContent = '目标 ' + formatClock(state.idleTargetMs) + ' · ' + formatWallClock(state.idleDeadline) + ' 熄屏';
+    } else {
+      el.timeValue.textContent = formatClock(elapsed);
+      el.timeSub.textContent = '无链接空转 · 保持页面在前台';
+    }
+  }
+
+  function idleTimerEnd() {
+    state.idleEndTimer = 0;
+    if (!state.running || !state.idle) return;
+    var target = state.idleTargetMs;
+    state.burnIn = false;
+    state.wakeLock = false;
+    state.wakeAutoReleased = false;
+    el.optBurnIn.checked = false;
+    updateWakeLockUI();
+    releaseWakeLock();
+    saveSettings();
+    stopTest(true, true);
+    setStatus('亮屏计时结束', '');
+    el.timeSub.textContent = '目标 ' + formatClock(target) + ' · 已结束';
+    toast('亮屏计时结束，屏幕常亮已关闭，可以息屏了');
   }
 
   function startChartAnimation() {
@@ -3365,6 +3462,9 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     clearInterval(state.chartTimer);
     state.uiTimer = null;
     state.chartTimer = null;
+    if (state.idleEndTimer) { clearTimeout(state.idleEndTimer); state.idleEndTimer = 0; }
+    state.idleTargetMs = 0;
+    state.idleDeadline = 0;
     if (state.chartRaf) {
       window.cancelAnimationFrame(state.chartRaf);
       state.chartRaf = 0;
@@ -3384,7 +3484,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       releaseWakeLock();
       updateWakeLockUI();
     }
-    if (auto) toast(state.wakeAutoReleased
+    if (auto && !silent) toast(state.wakeAutoReleased
       ? '已达到目标流量，测试已自动停止，屏幕常亮已解除'
       : '已达到目标流量，测试已自动停止');
     keepAliveSync();
@@ -3537,6 +3637,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   });
   el.limitUnit.addEventListener('change', function () { updateLimit(); });
   el.customUrl.addEventListener('input', saveSettings);
+  el.idleInput.addEventListener('input', saveSettings);
+  el.idleUnit.addEventListener('change', saveSettings);
   document.getElementById('resetSettings').addEventListener('click', resetSettings);
 
   el.settingsBtn.addEventListener('click', function () {
