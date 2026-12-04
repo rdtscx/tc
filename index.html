@@ -303,6 +303,7 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 .settings-row { display: flex; align-items: flex-start; margin-top: 12px; }
 .thread-box { flex: 1; min-width: 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; }
 .limit-box { flex: 0 0 208px; margin-left: 10px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; }
+#idleBox { flex: 1 1 auto; margin-left: 0; }
 .setting-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted-2); font-size: 11px; font-weight: 600; }
 .setting-head b { color: var(--blue); font-size: 13px; font-weight: 700; }
 .range-line { display: flex; align-items: center; margin-top: 7px; }
@@ -2335,6 +2336,15 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     el.threadBox.hidden = idle;
     el.limitBox.hidden = idle;
     el.idleBox.hidden = !idle;
+    // 空转不按流量停，切到空转时清掉残留的目标流量，避免指标区仍显示旧目标
+    if (idle) {
+      if (state.limitBytes) {
+        state.limitBytes = 0;
+        if (!state.running) updateMetrics();
+      }
+    } else {
+      updateLimit();
+    }
   }
 
   function idleOptionHtml() {
@@ -2761,7 +2771,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     paintMetrics();
 
     var sub;
-    if (state.idle && state.running) sub = '无链接空转 · 不消耗流量';
+    if ((state.idle && state.running) || (state.current && state.current.idle)) sub = '无链接空转 · 不消耗流量';
     else if (state.limitBytes) sub = '目标 ' + formatLimitText(state.limitBytes);
     else if (state.running) sub = state.mode === 'element' ? '估算流量 · 持续加载' : '持续下载中';
     else if (state.total) sub = state.mode === 'element' ? '估算流量 · 已停止' : '测试已停止';
@@ -2892,7 +2902,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     blackoutEl.hidden = true;
     document.documentElement.classList.remove('is-blackout');
     if (state.idle && state.running && !state.uiTimer) {
-      state.uiTimer = setInterval(idleClock, 60000);
+      state.uiTimer = setInterval(idleClock, state.idleTargetMs ? 1000 : 60000);
       updateMetrics();
     }
     blackoutHint.hidden = true;
@@ -2993,8 +3003,10 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   }
 
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') { if (state.wakeLock) acquireWakeLock(); }
-    else releaseWakeLock();
+    if (document.visibilityState === 'visible') {
+      if (state.wakeLock) acquireWakeLock();
+      if (state.idle && state.running) paintIdleClock();
+    } else releaseWakeLock();
   });
   document.addEventListener('pointerdown', function () {
     if (state.wakeLock && !wakeSentinel) acquireWakeLock();
@@ -3407,16 +3419,10 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     state.idleEndTimer = 0;
     if (!state.running || !state.idle) return;
     var target = state.idleTargetMs;
-    state.burnIn = false;
-    state.wakeLock = false;
-    state.wakeAutoReleased = false;
-    el.optBurnIn.checked = false;
-    updateWakeLockUI();
-    releaseWakeLock();
-    saveSettings();
     stopTest(true, true);
     setStatus('亮屏计时结束', '');
     el.timeSub.textContent = '目标 ' + formatClock(target) + ' · 已结束';
+    el.totalSub.textContent = '亮屏计时结束';
     toast('亮屏计时结束，屏幕常亮已关闭，可以息屏了');
   }
 
@@ -3439,11 +3445,21 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   function stopTest(auto, silent) {
     cancelAutoBurn();
     if (!state.running) return;
+    var wasIdle = state.idle;
     if (burn.active) exitBlackout();
     else exitBurnFullscreen();
     state.running = false;
     state.idle = false;
     document.documentElement.classList.remove('is-low-power');
+    if (wasIdle) {
+      state.burnIn = false;
+      state.wakeLock = false;
+      state.wakeAutoReleased = false;
+      el.optBurnIn.checked = false;
+      updateWakeLockUI();
+      releaseWakeLock();
+      saveSettings();
+    }
     state.lastTime = Date.now();
     if (state.controller) {
       try { state.controller.abort(); } catch (e) {}
