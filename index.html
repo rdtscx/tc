@@ -1173,11 +1173,14 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   ];
   var DEFAULT_URL = CURATED[0].url;
   var defaultItem = CURATED[0];
+  // 空转源：不请求任何资源，只跑计时并配合屏幕常亮 + 防烧屏黑屏保持页面在前台
+  var IDLE_SOURCE = { idle: true, url: '', label: '无链接空转 · 不消耗流量', site: '空转', siteName: '空转' };
 
   var state = {
     current: defaultItem,
     mode: 'stream',
     running: false,
+    idle: false,
     total: 0,
     startTime: 0,
     lastBytes: 0,
@@ -1426,7 +1429,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
         v: 2,
         mode: state.mode,
-        source: { url: src.url, label: src.label, site: src.site, siteName: src.siteName },
+        source: { url: src.url, label: src.label, site: src.site, siteName: src.siteName, idle: !!src.idle },
         customUrl: el.customUrl.value,
         threads: state.threads,
         limitValue: limitValueOf(),
@@ -1444,7 +1447,9 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     var d = loadSettings();
     if (!d) return null;
     if (MODE_META[d.mode]) state.mode = d.mode;
-    if (d.source && typeof d.source.url === 'string' && /^https?:\/\//i.test(d.source.url)) {
+    if (d.source && d.source.idle) {
+      state.current = IDLE_SOURCE;
+    } else if (d.source && typeof d.source.url === 'string' && /^https?:\/\//i.test(d.source.url)) {
       state.current = {
         url: d.source.url,
         label: d.source.label || '已保存的测速源',
@@ -2261,17 +2266,39 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   function updateSourceUI() {
     var item = state.current;
     el.sourceName.textContent = item.label || '自定义链接';
-    el.sourceUrl.textContent = item.url;
-    el.corsTag.hidden = !isCors(item.url);
-    el.customUrl.value = item.site === '自定义' ? item.url : '';
-    document.getElementById('openCurrent').href = item.url;
+    el.corsTag.hidden = !item.url || !isCors(item.url);
+    if (item.idle) {
+      el.sourceUrl.textContent = '不请求任何资源 · 保持屏幕常亮与防烧屏黑屏';
+      el.customUrl.value = '';
+      document.getElementById('openCurrent').removeAttribute('href');
+      document.getElementById('openCurrent').setAttribute('aria-disabled', 'true');
+    } else {
+      el.sourceUrl.textContent = item.url;
+      el.customUrl.value = item.site === '自定义' ? item.url : '';
+      document.getElementById('openCurrent').setAttribute('href', item.url);
+      document.getElementById('openCurrent').removeAttribute('aria-disabled');
+    }
     document.getElementById('copyCurrent').setAttribute('data-url', item.url);
     document.getElementById('sourceCount').textContent = '共 ' + ALL.length + ' 条 · ' + kindCount() + ' 类';
+  }
+
+  function idleOptionHtml() {
+    var selected = state.current && state.current.idle ? ' is-selected' : '';
+    return '<button type="button" class="option-item' + selected + '" role="option" data-idle="1">' +
+      '<span class="option-copy">' +
+        '<span class="option-label">' + escapeHtml(IDLE_SOURCE.label) + '</span>' +
+        '<span class="option-url">不请求任何资源，点击运行保持屏幕常亮并防烧屏黑屏</span>' +
+      '</span>' +
+      '<span class="option-site">空转</span>' +
+    '</button>';
   }
 
   function renderSourceOptions(query) {
     var q = (query || '').toLowerCase();
     var html = '';
+    if (!q || '无链接空转不消耗流量防烧屏黑屏'.indexOf(q) !== -1 || q.indexOf('空转') !== -1) {
+      html += '<div class="option-group-title">不消耗流量<span>1 条</span></div>' + idleOptionHtml();
+    }
     var recommended = CURATED.slice();
     var seen = {};
     for (var ri = 0; ri < recommended.length; ri++) seen[recommended[ri].url] = true;
@@ -2680,7 +2707,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
 
     var sub;
     if (state.limitBytes) sub = '目标 ' + formatLimitText(state.limitBytes);
-    else if (state.running) sub = state.mode === 'element' ? '估算流量 · 持续加载' : '持续下载中';
+    else if (state.running) sub = state.idle ? '无链接空转 · 不消耗流量' : (state.mode === 'element' ? '估算流量 · 持续加载' : '持续下载中');
     else if (state.total) sub = state.mode === 'element' ? '估算流量 · 已停止' : '测试已停止';
     else sub = '等待开始';
     el.totalSub.textContent = sub;
@@ -2714,7 +2741,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     } else {
       el.timeLabel.textContent = '时间';
       el.timeValue.textContent = formatClock(elapsed);
-      if (state.running) timeSub = state.mode === 'element' ? '估算流量 · 持续加载' : '持续下载中';
+      if (state.running) timeSub = state.idle ? '无链接空转 · 保持页面在前台' : (state.mode === 'element' ? '估算流量 · 持续加载' : '持续下载中');
       else if (state.total) timeSub = state.mode === 'element' ? '估算流量 · 已停止' : '测试已停止';
       else timeSub = '未设目标';
     }
@@ -3190,18 +3217,38 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     return '当前使用有线接入';
   }
 
+  function enterIdleProtection() {
+    if (state.autoStart) {
+      state.autoStart = false;
+      el.optAutoStart.checked = false;
+    }
+    state.burnIn = true;
+    state.wakeLock = true;
+    state.wakeAutoReleased = false;
+    wakeNotified = false;
+    el.optBurnIn.checked = true;
+    updateWakeLockUI();
+    saveSettings();
+    toast('无链接空转：屏幕常亮与防烧屏黑屏已开启');
+  }
+
   function startTest(trigger) {
     if (state.running) return;
+    var idle = !!(state.current && state.current.idle);
     var url = state.current && state.current.url;
-    if (!url || !/^https?:\/\//i.test(url)) {
-      toast('请选择一个有效的测速源');
-      return;
+    if (!idle) {
+      if (!url || !/^https?:\/\//i.test(url)) {
+        toast('请选择一个有效的测速源');
+        return;
+      }
+      if (url.indexOf('http://') === 0) {
+        toast('该链接为 http，https 页面无法直接请求，请换用 https 链接');
+        return;
+      }
     }
-    if (url.indexOf('http://') === 0) {
-      toast('该链接为 http，https 页面无法直接请求，请换用 https 链接');
-      return;
-    }
-    toast(networkUsageText());
+    state.idle = idle;
+    if (idle) enterIdleProtection();
+    else toast(networkUsageText());
     updateLimit();
     state.running = true;
     state.total = 0;
@@ -3230,11 +3277,13 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     if (el.toolCard) el.toolCard.classList.add('is-running');
     setTimeout(function () { el.startButton.classList.remove('is-launching'); }, 320);
     el.startButton.setAttribute('aria-label', '停止测试');
-    setStatus('运行中 · ' + MODE_META[state.mode].short + ' · ' + state.threads + ' 线程', 'running');
+    setStatus(idle ? '运行中 · 无链接空转 · 不请求资源' : '运行中 · ' + MODE_META[state.mode].short + ' · ' + state.threads + ' 线程', 'running');
     historyStart(trigger);
     updateMetrics();
     drawChart();
-    for (var i = 0; i < state.threads; i++) startWorker();
+    if (!idle) {
+      for (var i = 0; i < state.threads; i++) startWorker();
+    }
     state.uiTimer = setInterval(tick, 1000);
     state.chartTimer = setInterval(sample, 1000);
     startChartAnimation();
@@ -3267,6 +3316,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     if (burn.active) exitBlackout();
     else exitBurnFullscreen();
     state.running = false;
+    state.idle = false;
     state.lastTime = Date.now();
     if (state.controller) {
       try { state.controller.abort(); } catch (e) {}
@@ -3407,8 +3457,9 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   });
 
   el.sourceOptions.addEventListener('click', function (e) {
-    var btn = e.target.closest('[data-url]');
+    var btn = e.target.closest('[data-url],[data-idle]');
     if (!btn) return;
+    if (btn.hasAttribute('data-idle')) { selectSource(IDLE_SOURCE); return; }
     selectSource({
       url: btn.getAttribute('data-url'),
       label: btn.getAttribute('data-label'),
