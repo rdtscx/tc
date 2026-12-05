@@ -1251,6 +1251,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     limitUnit: 'MB',
     hydrated: false,
     metricTarget: null,
+    runId: 0,
+    idleRestore: null,
     reducedMotion: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   };
 
@@ -1348,6 +1350,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     var v = bytes, i = 0;
     while (v >= 1024 && i < units.length - 1) { v = v / 1024; i++; }
     var d = digits == null ? (i === 0 ? 0 : 2) : digits;
+    // 1023.996KB 四舍五入后会显示成「1024.00 KB」，进位到下一个单位
+    if (Number(v.toFixed(d)) >= 1024 && i < units.length - 1) { v = v / 1024; i++; }
     return { value: v.toFixed(d), unit: units[i] };
   }
 
@@ -1361,6 +1365,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     var units = ['B', 'KB', 'MB', 'GB', 'TB'];
     var v = bytes, i = 0;
     while (v >= 1024 && i < units.length - 1) { v = v / 1024; i++; }
+    if (i > 0 && Number(v.toFixed(3)) >= 1024 && i < units.length - 1) { v = v / 1024; i++; }
     var s = i === 0 ? String(Math.round(v)) : String(Number(v.toFixed(3)));
     return s + ' ' + units[i];
   }
@@ -1823,6 +1828,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
 
   function historyReasonMeta(reason) {
     if (reason === 'limit') return { text: '达到目标', cls: ' is-limit' };
+    if (reason === 'idle') return { text: '计时结束', cls: ' is-stop' };
+    if (reason === 'error') return { text: '连接失败', cls: ' is-abort' };
     if (reason === 'close' || reason === 'interrupt') return { text: '未正常结束', cls: ' is-abort' };
     return { text: '手动停止', cls: '' };
   }
@@ -2435,10 +2442,15 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
 
   function setThreads(v) {
     var n = Math.max(1, Math.min(32, Math.round(Number(v) || 1)));
+    var prev = state.threads;
     state.threads = n;
     el.threadRange.value = n;
     el.threadValue.textContent = n;
     el.threadValueText.textContent = n;
+    // 运行中改线程数要立刻生效：加线程马上补，减线程等现有请求自然结束（restartLater 里有上限判断）
+    if (state.running && !state.idle && n > prev) {
+      for (var i = aliveWorkers; i < n; i++) startWorker();
+    }
     saveSettings();
   }
 
@@ -2450,6 +2462,14 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     saveSettings();
     // 改目标流量后立刻切换「时间 / 剩余时间」标签，不必等到下一次计时刷新
     if (!state.running) updateMetrics();
+  }
+
+  // 目标流量在「输入完成」时校验：运行中把目标改到低于已用量，应立刻停下，
+  // 而不是继续显示运行中、一个字节都不再累计
+  function enforceLimitTarget() {
+    if (state.running && state.limitBytes && state.total >= state.limitBytes) {
+      stopTest(true);
+    }
   }
 
   function sleep(ms) {
@@ -2482,8 +2502,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   var stallStreak = 0;        // 连续断流次数，用于提示
   var fullCtrls = [];         // 正在整包下载的请求，学到文件大小后立刻掐掉改成分片
   function resetFlowGuards() {
-    srcSize = 0;
-    rangeOK = true;
+    // srcSize / rangeOK 与具体链接绑定，换源时由 selectSource 重置，这里保留即可
     aliveWorkers = 0;
     lastByteAt = Date.now();
     stallStreak = 0;
@@ -2574,6 +2593,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
 
   function streamWorker() {
     if (!state.running) return;
+    var runId = state.runId;
     var url = state.current.url;
     var gctrl = state.controller;
     var local = window.AbortController ? new AbortController() : null;
@@ -2594,7 +2614,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     function armStall(ms) {
       clearStall();
       stallTimer = setTimeout(function () {
-        if (closed || !state.running) return;
+        if (closed || !state.running || state.runId !== runId) return;
         closed = true;
         aliveWorkers = Math.max(0, aliveWorkers - 1);
         stallStreak++;
@@ -2605,13 +2625,17 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     }
     function restartLater() {
       if (!state.running) return;
-      setTimeout(function () { if (state.running) startWorker(); }, 120 + Math.round(Math.random() * 280));
+      setTimeout(function () {
+        // runId 变了说明已经切换到新一轮，旧线程不能再拉起新线程（否则线程会越叠越多）
+        if (state.running && state.runId === runId && aliveWorkers < state.threads) startWorker();
+      }, 120 + Math.round(Math.random() * 280));
     }
     function close() {
       if (closed) { clearStall(); return false; }
       closed = true;
       clearStall();
-      aliveWorkers = Math.max(0, aliveWorkers - 1);
+      // 只减本轮的在途计数，上一轮线程退出时不能把新一轮的计数减掉
+      if (state.runId === runId) aliveWorkers = Math.max(0, aliveWorkers - 1);
       var fi = fullCtrls.indexOf(local);
       if (fi >= 0) fullCtrls.splice(fi, 1);
       return true;
@@ -2638,11 +2662,11 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     try {
       res = fetch(url, opts);
     } catch (e) {
-      if (close()) handleWorkerError(e);
+      if (close()) handleWorkerError(e, runId);
       return;
     }
     res.then(function (response) {
-      if (!state.running) { close(); return; }
+      if (!state.running || state.runId !== runId) { close(); return; }
       if (response.status === 416) {
         // 源不支持这个 Range：关掉分片，退回整包下载
         rangeOK = false;
@@ -2658,8 +2682,13 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
         var len = Number(response.headers.get('content-length') || 0);
         if (len > 0) {
           srcSize = len;
-          // 已知大小：把其他还在整包下载的请求全部掐掉，改走 16MB 分片
-          if (rangeOK && srcSize > CHUNK_BYTES * 2) abortFullDownloads();
+          // 已知大小：整包下载的请求（含自己）全部掐掉，立刻改走 16MB 分片
+          if (rangeOK && srcSize > CHUNK_BYTES * 2) {
+            abortFullDownloads();
+            close();
+            restartLater();
+            return;
+          }
         }
       }
       if (!response.body || !response.body.getReader) throw new Error('响应不支持流式读取');
@@ -2671,7 +2700,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       armStall(STALL_MS);
       function pump() {
         return reader.read().then(function (result) {
-          if (!state.running) {
+          if (!state.running || state.runId !== runId) {
             cancelReader();
             close();
             return;
@@ -2694,7 +2723,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
           return pump();
         }, function (err) {
           cancelReader();
-          if (close()) handleWorkerError(err);
+          if (close()) handleWorkerError(err, runId);
         });
       }
       return pump();
@@ -2702,7 +2731,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       if (!close()) return;
       // Range 相关失败（预检被拒等）不算源故障，关掉分片重试
       if (opts.headers) { rangeOK = false; restartLater(); return; }
-      handleWorkerError(e);
+      handleWorkerError(e, runId);
     });
   }
 
@@ -2797,7 +2826,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       var actual = lastTransferSize(finalUrl);
       if (actual > 0 || loaded || hasTimingEntry(finalUrl)) {
         var base = ELEMENT_ESTIMATE[type] || ELEMENT_ESTIMATE.other;
-        var size = actual > base ? actual : base;
+        // 拿到了真实传输量就用真实值，只有跨域拿不到 Resource Timing 时才退回估算值
+        var size = actual > 0 ? actual : base;
         state.estimated = true;
         cleanup();
         addBytes(size);
@@ -2817,7 +2847,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
         state.errorShown = true;
         toast('元素加载没有产生可统计请求，请换图片/视频源或切换下载方式');
         setStatus('元素加载失败', 'error');
-        stopTest(false, true);
+        stopTest(false, true, 'error');
         return;
       }
       if (state.running) setTimeout(elementWorker, 600);
@@ -2858,11 +2888,14 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     }
   }
 
-  function handleWorkerError(e) {
+  function handleWorkerError(e, runId) {
     if (!state.running) return;
+    if (runId != null && runId !== state.runId) return;
     if (e && e.name === 'AbortError') {
       // 浏览器因网络切换、连接被重置而中断：以前直接 return，这条线程就永久退出
-      setTimeout(function () { if (state.running) startWorker(); }, 300);
+      setTimeout(function () {
+        if (state.running && (runId == null || runId === state.runId) && aliveWorkers < state.threads) startWorker();
+      }, 300);
       return;
     }
     state.fails++;
@@ -2871,11 +2904,11 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       state.errorShown = true;
       toast('当前源跨域或连接失败，请切换下载方式或选择带 CORS 标记的源');
       setStatus('测速源连接失败', 'error');
-      stopTest(false, true);
+      stopTest(false, true, 'error');
       return;
     }
     sleep(650).then(function () {
-      if (state.running) startWorker();
+      if (state.running && (runId == null || runId === state.runId)) startWorker();
     });
   }
 
@@ -3183,17 +3216,24 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       state.lastBytes = state.total;
       state.lastTime = now;
     }
-    // 全局看门狗：所有流式线程都已退出（或被浏览器静默中断）时整体重启
-    if (!state.idle && state.mode === 'stream') {
-      var silent = now - lastByteAt;
-      if (aliveWorkers === 0 && silent > STALL_MS + 4000) {
-        for (var i = 0; i < state.threads; i++) startWorker();
-        setStatus('运行中 · 流式 · ' + state.threads + ' 线程 · 重连中', 'running');
-      } else if (silent > 4000) {
-        setStatus('运行中 · 流式 · ' + state.threads + ' 线程 · 等待数据', 'running');
-      } else {
-        setStatus('运行中 · 流式 · ' + state.threads + ' 线程', 'running');
+    if (!state.idle) {
+      var short = MODE_META[state.mode].short;
+      var base = '运行中 · ' + short + ' · ' + state.threads + ' 线程';
+      if (state.mode === 'stream') {
+        // 全局看门狗：所有流式线程都已退出（或被浏览器静默中断）时整体重启
+        var silent = now - lastByteAt;
+        if (aliveWorkers === 0 && silent > STALL_MS + 4000) {
+          for (var i = aliveWorkers; i < state.threads; i++) startWorker();
+          setStatus(base + ' · 重连中', 'running');
+        } else if (silent > 4000) {
+          setStatus(base + ' · 等待数据', 'running');
+        } else {
+          setStatus(base, 'running');
+        }
+      } else if (state.statusKey !== base) {
+        setStatus(base, 'running');
       }
+      state.statusKey = base;
     }
     historySync(false);
     updateMetrics();
@@ -3445,6 +3485,12 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
 
   function enterIdleProtection() {
     document.documentElement.classList.add('is-low-power');
+    // 先记下用户原来的开关，空转结束后恢复，不能把用户设置改掉还存进本机
+    state.idleRestore = {
+      autoStart: state.autoStart,
+      burnIn: state.burnIn,
+      wakeLock: state.wakeLock
+    };
     if (state.autoStart) {
       state.autoStart = false;
       el.optAutoStart.checked = false;
@@ -3505,6 +3551,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     state.secTime = Date.now();
     state.errorShown = false;
     state.estimated = false;
+    state.runId++;
     resetFlowGuards();
     state.xhrs = [];
     state.elements = [];
@@ -3519,7 +3566,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     updateMetrics();
     drawChart();
     if (!idle) {
-      probeSourceSize(url);
+      if (state.mode === 'stream') probeSourceSize(url);
       for (var i = 0; i < state.threads; i++) startWorker();
     }
     if (idle) {
@@ -3560,7 +3607,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     state.idleEndTimer = 0;
     if (!state.running || !state.idle) return;
     var target = state.idleTargetMs;
-    stopTest(true, true);
+    stopTest(true, true, 'idle');
     setStatus('亮屏计时结束', '');
     el.timeSub.textContent = '目标 ' + formatClock(target) + ' · 已结束';
     el.totalSub.textContent = '亮屏计时结束';
@@ -3583,7 +3630,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     state.chartRaf = window.requestAnimationFrame(loop);
   }
 
-  function stopTest(auto, silent) {
+  function stopTest(auto, silent, reason) {
     cancelAutoBurn();
     if (!state.running) return;
     var wasIdle = state.idle;
@@ -3593,12 +3640,17 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     state.idle = false;
     document.documentElement.classList.remove('is-low-power');
     if (wasIdle) {
-      state.burnIn = false;
-      state.wakeLock = false;
+      var prev = state.idleRestore;
+      state.idleRestore = null;
+      state.burnIn = prev ? !!prev.burnIn : false;
+      state.wakeLock = prev ? !!prev.wakeLock : false;
+      state.autoStart = prev ? !!prev.autoStart : false;
       state.wakeAutoReleased = false;
-      el.optBurnIn.checked = false;
+      el.optBurnIn.checked = state.burnIn;
+      el.optWakeLock.checked = state.wakeLock;
+      el.optAutoStart.checked = state.autoStart;
       updateWakeLockUI();
-      releaseWakeLock();
+      syncWakeLock();
       saveSettings();
     }
     state.lastTime = Date.now();
@@ -3633,7 +3685,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     setTimeout(function () { el.startButton.classList.remove('is-stopping'); }, 240);
     el.startButton.setAttribute('aria-label', '开始测试');
     if (!silent) setStatus(auto ? '已达到目标流量' : '已停止', auto ? 'running' : '');
-    historyFinish(auto ? 'limit' : 'manual');
+    historyFinish(reason || (auto ? 'limit' : 'manual'));
     updateMetrics();
     drawChart();
     if (auto && state.limitBytes && (state.wakeLock || wakeSentinel)) {
@@ -3791,8 +3843,10 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     var v = limitValueOf();
     if (String(v) !== el.limitInput.value) el.limitInput.value = String(v);
     updateLimit();
+    enforceLimitTarget();
   });
-  el.limitUnit.addEventListener('change', function () { updateLimit(); });
+  el.limitInput.addEventListener('change', enforceLimitTarget);
+  el.limitUnit.addEventListener('change', function () { updateLimit(); enforceLimitTarget(); });
   el.customUrl.addEventListener('input', saveSettings);
   el.idleInput.addEventListener('input', saveSettings);
   el.idleUnit.addEventListener('change', saveSettings);
