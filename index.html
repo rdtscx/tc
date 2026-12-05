@@ -2408,6 +2408,9 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   function selectSource(item, silent) {
     if (state.running) stopTest();
     state.current = item;
+    srcSize = 0;
+    rangeOK = true;
+    stallStreak = 0;
     updateSourceUI();
     saveSettings();
     closePopover();
@@ -2467,6 +2470,32 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
   }
   var ELEMENT_ESTIMATE = { image: 512 * 1024, video: 2 * 1024 * 1024, audio: 1024 * 1024, script: 256 * 1024, style: 128 * 1024, other: 512 * 1024 };
 
+  // 断流守护：流式读取以前只依赖 reader.read() 返回，连接没关又不再发数据时
+  // 这个 Promise 永远 pending，这条线程就永久卡死，页面还显示「运行中」。
+  var STALL_MS = 9000;        // 连续这么久收不到数据 -> 判定断流，掐掉重连
+  var TTFB_MS = 12000;        // 发出请求后这么久拿不到响应头 -> 判定连接卡死
+  var CHUNK_BYTES = 16 * 1024 * 1024; // 已知文件大小时每条流单次只取 16MB 分片
+  var srcSize = 0;            // 当前源的文件大小（从 Content-Length 学到，用于分片）
+  var rangeOK = true;         // 源是否支持 Range
+  var aliveWorkers = 0;       // 在途流式请求数，掉到 0 就整体重启
+  var lastByteAt = 0;         // 最近一次收到数据的时刻
+  var stallStreak = 0;        // 连续断流次数，用于提示
+  var fullCtrls = [];         // 正在整包下载的请求，学到文件大小后立刻掐掉改成分片
+  function resetFlowGuards() {
+    srcSize = 0;
+    rangeOK = true;
+    aliveWorkers = 0;
+    lastByteAt = Date.now();
+    stallStreak = 0;
+    fullCtrls = [];
+  }
+  function abortFullDownloads() {
+    if (!fullCtrls.length) return;
+    var list = fullCtrls;
+    fullCtrls = [];
+    for (var i = 0; i < list.length; i++) { try { list[i].abort(); } catch (e) {} }
+  }
+
   // 元素方式靠 Resource Timing 判断请求是否真发出。默认缓冲区只有 250 条，
   // 写满之后新条目会被丢弃，元素模式就再也拿不到任何记录（总量冻结、无限重试）
   var RT_LIMIT = 2000;
@@ -2491,6 +2520,8 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     }
     state.total += n;
     state.idleFails = 0;
+    lastByteAt = Date.now();
+    stallStreak = 0;
     if (state.limitBytes && state.total >= state.limitBytes) stopTest(true);
   }
 
@@ -2528,57 +2559,149 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     else streamWorker();
   }
 
+  // HEAD 探一次文件大小：拿到后立刻切分片，不用每条线程先整包下一遍
+  function probeSourceSize(url) {
+    if (!window.fetch) return;
+    fetch(url, { method: 'HEAD', mode: 'cors', cache: 'no-store' }).then(function (r) {
+      if (!state.running || !r.ok) return;
+      var len = Number(r.headers.get('content-length') || 0);
+      if (len > 0 && !srcSize) {
+        srcSize = len;
+        if (rangeOK && srcSize > CHUNK_BYTES * 2) abortFullDownloads();
+      }
+    }).catch(function () {});
+  }
+
   function streamWorker() {
     if (!state.running) return;
     var url = state.current.url;
-    var ctrl = state.controller;
+    var gctrl = state.controller;
+    var local = window.AbortController ? new AbortController() : null;
+    if (gctrl && gctrl.signal) {
+      if (gctrl.signal.aborted) return;
+      if (local) gctrl.signal.addEventListener('abort', function () { try { local.abort(); } catch (e) {} });
+    }
+
+    var closed = false;
+    var stallTimer = 0;
+    aliveWorkers++;
     state.requests++;
+
+    function clearStall() {
+      if (stallTimer) { clearTimeout(stallTimer); stallTimer = 0; }
+    }
+    // 每次收到数据都重置；超时就主动掐断这条流再起一条，而不是永远等着
+    function armStall(ms) {
+      clearStall();
+      stallTimer = setTimeout(function () {
+        if (closed || !state.running) return;
+        closed = true;
+        aliveWorkers = Math.max(0, aliveWorkers - 1);
+        stallStreak++;
+        try { if (local) local.abort(); } catch (e) {}
+        if (stallStreak === 6) toast('测速源长时间没有数据，已自动重连；仍然无数据请换源');
+        restartLater();
+      }, ms);
+    }
+    function restartLater() {
+      if (!state.running) return;
+      setTimeout(function () { if (state.running) startWorker(); }, 120 + Math.round(Math.random() * 280));
+    }
+    function close() {
+      if (closed) { clearStall(); return false; }
+      closed = true;
+      clearStall();
+      aliveWorkers = Math.max(0, aliveWorkers - 1);
+      var fi = fullCtrls.indexOf(local);
+      if (fi >= 0) fullCtrls.splice(fi, 1);
+      return true;
+    }
+
+    var opts = {
+      cache: 'no-store',
+      mode: 'cors',
+      referrerPolicy: 'no-referrer'
+    };
+    if (local) opts.signal = local.signal;
+    // 已知文件大小时改用 Range 分片：每次从随机位置只取 16MB，
+    // 避免 8 条线程反复整包下载同一个文件被判为异常流量
+    if (rangeOK && srcSize > CHUNK_BYTES * 2) {
+      var start = Math.floor(Math.random() * Math.max(1, srcSize - CHUNK_BYTES));
+      opts.headers = { Range: 'bytes=' + start + '-' + (start + CHUNK_BYTES - 1) };
+    } else if (local) {
+      fullCtrls.push(local);
+    }
+
+    armStall(TTFB_MS);
+
     var res;
     try {
-      var opts = {
-        cache: 'no-store',
-        mode: 'cors',
-        referrerPolicy: 'no-referrer'
-      };
-      if (ctrl) opts.signal = ctrl.signal;
       res = fetch(url, opts);
     } catch (e) {
-      handleWorkerError(e);
+      if (close()) handleWorkerError(e);
       return;
     }
     res.then(function (response) {
-      if (!state.running) return;
+      if (!state.running) { close(); return; }
+      if (response.status === 416) {
+        // 源不支持这个 Range：关掉分片，退回整包下载
+        rangeOK = false;
+        if (close()) restartLater();
+        return;
+      }
+      if (opts.headers && response.status === 200) {
+        // 服务端忽略了 Range：后续不再发分片头，避免无意义的重试
+        rangeOK = false;
+      }
       if (!response.ok) throw new Error('HTTP ' + response.status);
+      if (!srcSize && !opts.headers) {
+        var len = Number(response.headers.get('content-length') || 0);
+        if (len > 0) {
+          srcSize = len;
+          // 已知大小：把其他还在整包下载的请求全部掐掉，改走 16MB 分片
+          if (rangeOK && srcSize > CHUNK_BYTES * 2) abortFullDownloads();
+        }
+      }
       if (!response.body || !response.body.getReader) throw new Error('响应不支持流式读取');
       var reader = response.body.getReader();
       // cancel() 返回 Promise，已 abort 的流上会 reject AbortError，try/catch 接不住
       function cancelReader() {
         try { reader.cancel().catch(function () {}); } catch (e) {}
       }
+      armStall(STALL_MS);
       function pump() {
         return reader.read().then(function (result) {
           if (!state.running) {
             cancelReader();
+            close();
             return;
           }
           if (result.done) {
             cancelReader();
-            startWorker();
+            if (close()) restartLater();
             return;
           }
           if (result.value && result.value.byteLength) {
             addBytes(result.value.byteLength);
             if (!state.running) {
               cancelReader();
+              close();
               return;
             }
+            armStall(STALL_MS);
             return pump();
           }
           return pump();
+        }, function (err) {
+          cancelReader();
+          if (close()) handleWorkerError(err);
         });
       }
       return pump();
     }).catch(function (e) {
+      if (!close()) return;
+      // Range 相关失败（预检被拒等）不算源故障，关掉分片重试
+      if (opts.headers) { rangeOK = false; restartLater(); return; }
       handleWorkerError(e);
     });
   }
@@ -2737,7 +2860,11 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
 
   function handleWorkerError(e) {
     if (!state.running) return;
-    if (e && e.name === 'AbortError') return;
+    if (e && e.name === 'AbortError') {
+      // 浏览器因网络切换、连接被重置而中断：以前直接 return，这条线程就永久退出
+      setTimeout(function () { if (state.running) startWorker(); }, 300);
+      return;
+    }
     state.fails++;
     state.idleFails++;
     if (!state.errorShown && state.idleFails >= Math.max(4, state.threads * 2)) {
@@ -3056,6 +3183,18 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
       state.lastBytes = state.total;
       state.lastTime = now;
     }
+    // 全局看门狗：所有流式线程都已退出（或被浏览器静默中断）时整体重启
+    if (!state.idle && state.mode === 'stream') {
+      var silent = now - lastByteAt;
+      if (aliveWorkers === 0 && silent > STALL_MS + 4000) {
+        for (var i = 0; i < state.threads; i++) startWorker();
+        setStatus('运行中 · 流式 · ' + state.threads + ' 线程 · 重连中', 'running');
+      } else if (silent > 4000) {
+        setStatus('运行中 · 流式 · ' + state.threads + ' 线程 · 等待数据', 'running');
+      } else {
+        setStatus('运行中 · 流式 · ' + state.threads + ' 线程', 'running');
+      }
+    }
     historySync(false);
     updateMetrics();
   }
@@ -3366,6 +3505,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     state.secTime = Date.now();
     state.errorShown = false;
     state.estimated = false;
+    resetFlowGuards();
     state.xhrs = [];
     state.elements = [];
     try { if (performance.clearResourceTimings) performance.clearResourceTimings(); } catch (e) {}
@@ -3379,6 +3519,7 @@ var DATA = {"sites":[{"badge":"1","name":"白云网络面板","host":"net.whitey
     updateMetrics();
     drawChart();
     if (!idle) {
+      probeSourceSize(url);
       for (var i = 0; i < state.threads; i++) startWorker();
     }
     if (idle) {
