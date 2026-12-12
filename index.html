@@ -1,0 +1,4167 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>你们流量咋那多啊？</title>
+<meta name="description" content="可直接使用的在线流量消耗器：流式读取、XHR 进度两种方式，实时统计流量与速度；内置测速源选择与自定义资源，设置保存在本机。">
+<meta name="theme-color" content="#f0fdfa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230d9488'/%3E%3Cpath d='M16 7v18M9 13l7-7 7 7M9 19l7 7 7-7' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+(function () {
+  var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  document.documentElement.setAttribute('data-theme', mq && mq.matches ? 'dark' : 'light');
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f0fdfa;
+  --header: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f5f7fa;
+  --surface-3: #ebeef5;
+  --text: #344357;
+  --muted: #606266;
+  --muted-2: #909399;
+  --border: #dcdfe6;
+  --border-strong: #cdd4df;
+  --blue: #0d9488;
+  --blue-strong: #0f766e;
+  --brand: #164e63;
+  --cyan: #09c2de;
+  --green: #67c23a;
+  --amber: #e6a23c;
+  --red: #f56c6c;
+  --shadow: 0 12px 34px rgba(35, 52, 74, .14);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #17211f;
+  --header: #121212;
+  --surface: #121212;
+  --surface-2: #1d1e1f;
+  --surface-3: #2c2d30;
+  --text: #c8c8c8;
+  --muted: #a5a7ac;
+  --muted-2: #7d8086;
+  --border: #3d3f42;
+  --border-strong: #4c4f54;
+  --brand: #ccfbf1;
+  --cyan: #1e6983;
+  --shadow: 0 18px 54px rgba(0, 0, 0, .38);
+}
+* { box-sizing: border-box; }
+html {
+  min-width: 320px;
+  background: var(--page);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  color: var(--text);
+  background: var(--page);
+  font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; }
+button { cursor: pointer; color: inherit; }
+a { color: inherit; }
+button:focus-visible, input:focus-visible, a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.app-header {
+  position: sticky;
+  z-index: 50;
+  top: 0;
+  height: 67px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  background: var(--header);
+  border-bottom: 1px solid transparent;
+  transition: border-color .2s ease, background .2s ease;
+}
+.app-header.is-scrolled { border-bottom-color: var(--border); }
+.brand { display: inline-flex; align-items: center; min-width: 0; color: var(--brand); text-decoration: none; }
+.brand-mark {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  display: grid;
+  place-items: center;
+  margin-right: 10px;
+  color: #fff;
+  background: linear-gradient(145deg, #0d9488, #09c2de);
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(13, 148, 136, .28);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+}
+.brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1.5px solid rgba(255, 255, 255, .42);
+  border-top-color: transparent;
+  border-radius: 50%;
+  transform: rotate(-32deg);
+}
+.brand-copy { min-width: 0; display: block; }
+.brand-title { display: block; font-size: 18px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; white-space: nowrap; }
+.header-actions { display: flex; flex: 0 0 auto; align-items: center; }
+.mode-switch { height: 32px; display: inline-flex; align-items: center; padding: 3px; background: var(--page); border: 1px solid var(--border); border-radius: 9px; }
+[data-theme="dark"] .mode-switch { background: var(--surface-2); }
+.mode-switch-label { padding: 0 6px 0 5px; color: var(--muted-2); font-size: 9.5px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; }
+.mode-switch button { height: 24px; min-width: 44px; padding: 0 8px; color: var(--muted); background: transparent; border: 0; border-radius: 6px; font-size: 11.5px; line-height: 24px; white-space: nowrap; transition: color .14s ease, background .16s ease, box-shadow .16s ease; }
+.mode-switch button:hover { color: var(--blue); }
+.mode-switch button.active { color: #fff; background: var(--blue); box-shadow: 0 1px 3px rgba(13, 148, 136, .25); }
+.repo-link {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  margin-left: 8px;
+  padding: 0 11px;
+  color: var(--blue-strong);
+  background: rgba(13, 148, 136, .06);
+  border: 1px solid rgba(13, 148, 136, .22);
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.repo-link:hover { color: var(--blue); border-color: var(--blue); }
+[data-theme="dark"] .repo-link { background: rgba(45, 212, 191, .08); }
+.page { width: min(856px, calc(100% - 40px)); margin: 0 auto; padding: 18px 0 34px; }
+.tool-card {
+  position: relative;
+  padding: 26px 28px 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+.tool-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 28px;
+  right: 28px;
+  height: 2px;
+  background: linear-gradient(90deg, #0d9488, #09c2de 50%, transparent);
+  border-radius: 0 0 2px 2px;
+}
+.control-label { display: flex; align-items: center; justify-content: space-between; height: 28px; margin-top: 14px; color: var(--text); font-size: 13px; font-weight: 600; }
+.control-hint { color: var(--muted-2); font-size: 11px; font-weight: 400; }
+.source-picker { position: relative; }
+.source-trigger {
+  width: 100%;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 13px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: left;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.source-trigger:hover, .source-trigger[aria-expanded="true"] { border-color: var(--blue); }
+.source-trigger:focus-visible { outline: 0; box-shadow: 0 0 0 3px rgba(13, 148, 136, .14); }
+.source-main { min-width: 0; flex: 1; display: block; }
+.source-name {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-url {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-side { flex: 0 0 auto; display: flex; align-items: center; margin-left: 10px; }
+.cors-tag {
+  height: 19px;
+  margin-right: 8px;
+  padding: 0 6px;
+  color: var(--green);
+  background: rgba(103, 194, 58, .09);
+  border: 1px solid rgba(103, 194, 58, .3);
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 17px;
+  letter-spacing: .04em;
+}
+.chevron { color: var(--muted-2); font-size: 16px; line-height: 1; transition: transform .18s ease; }
+.source-trigger[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+.source-popover {
+  position: absolute;
+  z-index: 45;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.source-popover[hidden] { display: none; }
+.popover-search { display: flex; align-items: center; padding: 8px; border-bottom: 1px solid var(--border); }
+.popover-search input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: 0;
+  font-size: 12.5px;
+}
+.popover-search input:focus { border-color: var(--blue); }
+.source-options { max-height: min(360px, 52vh); overflow: auto; padding: 4px 8px 8px; overscroll-behavior: contain; }
+.option-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 2px 4px;
+  padding-top: 8px;
+  color: var(--muted-2);
+  border-top: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+}
+.option-group-title:first-child { margin-top: 2px; padding-top: 0; border-top: 0; }
+.option-group-title span { font-weight: 400; letter-spacing: 0; }
+.option-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 7px 8px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  text-align: left;
+  transition: color .12s ease, background .14s ease;
+}
+.option-item:hover, .option-item.is-selected { color: var(--blue); background: var(--surface-2); }
+.option-copy { min-width: 0; flex: 1; display: block; }
+.option-label { display: block; overflow: hidden; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.option-url { display: block; margin-top: 1px; overflow: hidden; color: var(--muted-2); font-family: var(--mono); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.option-badge { flex: 0 0 auto; margin-left: 8px; color: var(--green); font-size: 9px; font-weight: 700; }
+.option-site { flex: 0 0 auto; margin-left: 8px; color: var(--muted-2); font-size: 9.5px; }
+.options-empty { padding: 18px 8px; color: var(--muted-2); text-align: center; font-size: 12px; }
+.custom-row { display: flex; align-items: center; margin-top: 8px; }
+.custom-row input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 11px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  outline: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.custom-row input:focus { border-color: var(--blue); }
+.custom-row .btn { margin-left: 6px; }
+.mode-note { display: flex; align-items: flex-start; margin-top: 8px; padding: 8px 10px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; font-size: 11.5px; line-height: 1.55; }
+.mode-badge { flex: 0 0 auto; margin-right: 7px; padding: 1px 6px; color: var(--blue); background: rgba(13, 148, 136, .08); border: 1px solid rgba(13, 148, 136, .18); border-radius: 5px; font-size: 9.5px; font-weight: 700; line-height: 16px; white-space: nowrap; }
+.mode-text { min-width: 0; }
+.settings-row { display: flex; align-items: flex-start; margin-top: 12px; }
+.thread-box { flex: 1; min-width: 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; }
+.limit-box { flex: 0 0 208px; margin-left: 10px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; }
+#idleBox { flex: 1 1 auto; margin-left: 0; }
+.setting-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted-2); font-size: 11px; font-weight: 600; }
+.setting-head b { color: var(--blue); font-size: 13px; font-weight: 700; }
+.range-line { display: flex; align-items: center; margin-top: 7px; }
+.range-line input[type="range"] { flex: 1; min-width: 0; height: 20px; margin: 0; accent-color: var(--blue); }
+.range-value { flex: 0 0 auto; width: 42px; margin-left: 10px; color: var(--text); text-align: right; font-family: var(--mono); font-size: 12px; }
+.limit-line { display: flex; align-items: center; margin-top: 7px; }
+.limit-line input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.limit-line input:focus { border-color: var(--blue); }
+.limit-line span { flex: 0 0 auto; margin-left: 6px; color: var(--muted-2); font-size: 11px; }
+.settings-hint { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin-top: 7px; color: var(--muted-2); font-size: 10.5px; line-height: 1.5; }
+.settings-hint span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reset-link { flex: 0 0 auto; margin-left: 10px; padding: 2px 0; color: var(--blue); background: transparent; border: 0; font-size: 10.5px; }
+.reset-link:hover { text-decoration: underline; }
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 8px;
+  padding: 0;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  transition: color .14s ease, border-color .14s ease, background .16s ease, transform .12s ease;
+}
+.icon-btn:hover { color: var(--blue); border-color: rgba(13, 148, 136, .44); }
+.icon-btn:active { transform: scale(.96); }
+.icon-btn svg { width: 16px; height: 16px; }
+.icon-btn[aria-expanded="true"] { color: #fff; background: var(--blue); border-color: var(--blue); }
+.settings-wrap { position: relative; display: inline-flex; }
+.settings-popover {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 286px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  animation: pop-in .16s ease;
+}
+.settings-popover[hidden], .custom-popover[hidden] { display: none; }
+.pop-head { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 12px; border-bottom: 1px solid var(--border); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.pop-head small { color: var(--muted-2); font-size: 10px; font-weight: 500; }
+.switch-row { display: flex; align-items: flex-start; padding: 11px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.switch-row:last-of-type { border-bottom: 0; }
+.switch-copy { flex: 1; min-width: 0; margin-right: 10px; }
+.switch-copy b { display: block; color: var(--text); font-size: 12px; font-weight: 600; }
+.switch-copy small { display: block; margin-top: 2px; color: var(--muted-2); font-size: 10.5px; line-height: 1.5; }
+.switch-ui { position: relative; flex: 0 0 auto; width: 36px; height: 20px; margin-top: 1px; background: var(--surface-3); border: 1px solid var(--border); border-radius: 999px; transition: background .18s ease, border-color .18s ease; }
+.switch-ui::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: #fff; border-radius: 50%; box-shadow: 0 1px 3px rgba(35, 52, 74, .22); transition: transform .18s ease; }
+.switch-row input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.switch-row input:checked + .switch-ui { background: var(--blue); border-color: var(--blue); }
+.switch-row input:checked + .switch-ui::after { transform: translateX(16px); }
+.switch-row input:focus-visible + .switch-ui { box-shadow: 0 0 0 3px rgba(13, 148, 136, .14); }
+.switch-row.is-disabled { cursor: default; }
+.switch-row.is-disabled .switch-ui { opacity: .55; }
+.pop-foot { padding: 8px 12px 10px; color: var(--muted-2); font-size: 10.5px; line-height: 1.5; }
+.pop-action {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 10px 12px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  transition: background .14s ease;
+}
+.pop-action:hover { background: var(--surface-2); }
+.pop-action:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.pop-action .pop-copy { flex: 1; min-width: 0; }
+.pop-action b { display: block; color: var(--text); font-size: 12px; font-weight: 600; }
+.pop-action small { display: block; margin-top: 2px; color: var(--muted-2); font-size: 10.5px; line-height: 1.5; }
+.pop-badge { flex: 0 0 auto; min-width: 20px; margin-left: 8px; padding: 1px 6px; color: var(--text); background: var(--surface-3); border: 1px solid var(--border); border-radius: 999px; font-family: var(--mono); font-size: 10px; font-weight: 600; line-height: 15px; text-align: center; }
+.pop-chevron { flex: 0 0 auto; margin-left: 6px; color: var(--muted-2); font-size: 11px; }
+
+/* ---------- 历史记录弹窗 ---------- */
+.hist-overlay {
+  position: fixed;
+  z-index: 90;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(12, 30, 28, .5);
+  backdrop-filter: blur(4px);
+  animation: hist-fade .18s ease;
+}
+.hist-overlay[hidden] { display: none; }
+@keyframes hist-fade { from { opacity: 0; } to { opacity: 1; } }
+.hist-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: min(760px, calc(100vh - 40px));
+  background: var(--page);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  animation: tariff-min .32s cubic-bezier(.22, 1, .36, 1);
+}
+.hist-head { position: relative; display: flex; align-items: center; gap: 12px; padding: 16px 20px 14px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.hist-head::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 3px;
+  background: linear-gradient(90deg, rgba(13, 148, 136, 0), #0d9488 28%, #09c2de 68%, rgba(9, 194, 222, 0));
+}
+.hist-mark { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, #0d9488, #09c2de); border-radius: 10px; font-size: 18px; font-weight: 800; line-height: 1; }
+.hist-head-copy { flex: 1; min-width: 0; }
+.hist-head b { display: block; color: var(--brand); font-size: 16px; font-weight: 800; letter-spacing: -.02em; }
+.hist-head small { display: block; margin-top: 2px; color: var(--muted-2); font-size: 10.5px; line-height: 1.5; }
+.hist-close {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 15px;
+  line-height: 28px;
+  transition: color .14s ease, border-color .14s ease, background .14s ease;
+}
+.hist-close:hover { color: var(--red); background: rgba(245, 108, 108, .08); border-color: rgba(245, 108, 108, .48); }
+.hist-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.hist-stat { min-width: 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 11px; }
+.hist-stat small { display: block; color: var(--muted-2); font-size: 10px; font-weight: 600; letter-spacing: .06em; }
+.hist-stat b { display: block; margin-top: 3px; overflow: hidden; color: var(--brand); font-family: var(--mono); font-size: 17px; font-weight: 800; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hist-stat b em { margin-left: 3px; color: var(--muted); font-size: 10px; font-style: normal; font-weight: 500; }
+.hist-stat i { display: block; margin-top: 2px; overflow: hidden; color: var(--muted-2); font-size: 9.5px; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.hist-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 18px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.hist-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.hist-tab { height: 27px; padding: 0 12px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; font-size: 11px; line-height: 25px; transition: color .14s ease, border-color .14s ease, background .16s ease, transform .12s ease; }
+.hist-tab:active { transform: scale(.96); }
+.hist-tab:hover { color: var(--blue); border-color: rgba(13, 148, 136, .42); }
+.hist-tab.active { color: #fff; background: var(--blue); border-color: var(--blue); font-weight: 600; }
+.hist-actions { display: flex; align-items: center; gap: 8px; }
+.hist-hint { color: var(--muted-2); font-size: 10px; white-space: nowrap; }
+#historyClear.is-danger { color: var(--red); border-color: rgba(245, 108, 108, .5); background: rgba(245, 108, 108, .08); }
+.hist-body { flex: 1; min-height: 120px; padding: 4px 18px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.hist-day { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; color: var(--muted-2); font-size: 10px; letter-spacing: .06em; }
+.hist-day span { padding: 2px 10px; color: var(--blue); background: rgba(13, 148, 136, .08); border: 1px solid rgba(13, 148, 136, .18); border-radius: 999px; font-weight: 700; letter-spacing: 0; }
+.hist-day::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.hist-item { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; margin-bottom: 8px; }
+.hist-rail { display: flex; flex-direction: column; align-items: center; gap: 7px; padding-top: 12px; }
+.hist-time { color: var(--muted-2); font-family: var(--mono); font-size: 10px; font-variant-numeric: tabular-nums; }
+.hist-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted-2); box-shadow: 0 0 0 3px rgba(144, 147, 153, .14); }
+.hist-dot.is-start { background: var(--blue); box-shadow: 0 0 0 3px rgba(13, 148, 136, .14); }
+.hist-dot.is-blank { visibility: hidden; }
+.hist-dot.is-stop { background: var(--muted-2); }
+.hist-dot.is-limit { background: var(--green); box-shadow: 0 0 0 3px rgba(103, 194, 58, .16); }
+.hist-dot.is-abort { background: var(--amber); box-shadow: 0 0 0 3px rgba(230, 162, 60, .16); }
+.hist-card { min-width: 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease; }
+.hist-item:hover .hist-card { border-color: rgba(13, 148, 136, .42); transform: translateY(-1px); box-shadow: 0 6px 16px rgba(35, 52, 74, .08); }
+@media (hover: none) { .hist-item:hover .hist-card { border-color: var(--border); transform: none; box-shadow: none; } }
+.hist-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.hist-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; color: var(--text); font-size: 12px; font-weight: 700; line-height: 1.5; }
+.hist-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-meta { margin-top: 5px; color: var(--muted); font-size: 10.5px; line-height: 1.65; }
+.hist-meta + .hist-meta { margin-top: 1px; color: var(--muted-2); }
+.hist-url { margin-top: 4px; overflow: hidden; color: var(--muted-2); font-family: var(--mono); font-size: 9.5px; text-overflow: ellipsis; white-space: nowrap; }
+.hist-value { flex: 0 0 auto; text-align: right; }
+.hist-value b { display: block; color: var(--cyan); font-family: var(--mono); font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.hist-value small { display: block; margin-top: 2px; color: var(--muted-2); font-size: 9.5px; white-space: nowrap; }
+.hist-tag { padding: 1px 7px; color: var(--muted); background: var(--surface-3); border-radius: 999px; font-size: 9.5px; font-weight: 500; line-height: 16px; white-space: nowrap; }
+.hist-tag.is-running { color: var(--blue); background: rgba(13, 148, 136, .12); }
+.hist-tag.is-limit { color: var(--green); background: rgba(103, 194, 58, .12); }
+.hist-tag.is-abort { color: var(--amber); background: rgba(230, 162, 60, .12); }
+.hist-empty { padding: 46px 18px 52px; color: var(--muted-2); font-size: 11.5px; line-height: 1.9; text-align: center; }
+.hist-empty-icon { width: 46px; height: 46px; display: grid; place-items: center; margin: 0 auto 14px; color: #fff; background: linear-gradient(145deg, #0d9488, #09c2de); border-radius: 14px; font-size: 22px; font-weight: 800; }
+.hist-empty b { display: block; margin-bottom: 6px; color: var(--brand); font-size: 14px; font-weight: 700; }
+.hist-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 18px; color: var(--muted-2); background: var(--surface); border-top: 1px solid var(--border); font-size: 10px; line-height: 1.5; }
+.hist-foot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-foot span:last-child { flex: 0 0 auto; }
+.hist-foot code { color: var(--muted); font-family: var(--mono); font-size: 9.5px; }
+[data-theme="dark"] .hist-value b { color: #2dd4bf; }
+[data-theme="dark"] .hist-day span { color: #2dd4bf; background: rgba(45, 212, 191, .1); border-color: rgba(45, 212, 191, .25); }
+[data-theme="dark"] .hist-tag.is-running { color: #2dd4bf; background: rgba(45, 212, 191, .12); }
+[data-theme="dark"] .hist-tab:hover { color: #2dd4bf; }
+body.hist-open { overflow: hidden; }
+/* 云端更新：齿轮红点 + 设置面板内更新行（随系统明暗，颜色均取主题变量） */
+.icon-btn { position: relative; }
+.update-dot {
+  position: absolute; top: 5px; right: 5px;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 2px var(--surface);
+  animation: update-dot-breathe 1.8s ease-in-out infinite;
+}
+.update-dot[hidden] { display: none; }
+@keyframes update-dot-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+.update-action { gap: 9px; }
+.update-ico {
+  flex: 0 0 auto; width: 30px; height: 30px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 9px; color: var(--blue);
+  background: rgba(13, 148, 136, .1);
+}
+.update-ico svg { width: 15px; height: 15px; }
+.update-action b { color: var(--blue); }
+.update-remote, .update-note { color: var(--muted); }
+.update-remote[hidden], .update-note[hidden], .update-tag[hidden] { display: none; }
+.update-tag {
+  flex: 0 0 auto; margin-left: 4px; padding: 2px 9px;
+  color: #fff; background: var(--blue); border-radius: 999px;
+  font-size: 10px; font-weight: 600; line-height: 16px; white-space: nowrap;
+}
+.update-action:disabled { cursor: default; opacity: .75; }
+.update-action:disabled .update-tag { background: var(--muted); }
+.update-action.is-latest .update-ico { color: var(--green); background: rgba(103, 194, 58, .12); }
+.update-action.is-latest b { color: var(--green); }
+.update-action.is-latest .ico-refresh { display: none; }
+.update-action:not(.is-latest) .ico-check { display: none; }
+.custom-menu { position: relative; display: inline-flex; margin-left: 6px; }
+.custom-row .custom-menu .btn { margin-left: 0; }
+.custom-popover {
+  position: absolute;
+  z-index: 55;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(320px, calc(100vw - 28px));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  animation: pop-in .16s ease;
+}
+.custom-list { max-height: min(238px, 44vh); overflow: auto; padding: 4px; overscroll-behavior: contain; }
+.custom-empty { padding: 16px 10px; color: var(--muted-2); font-size: 11.5px; line-height: 1.7; text-align: center; }
+.custom-item { display: flex; align-items: center; padding: 5px 6px; border-radius: 8px; transition: background .14s ease; }
+.custom-item:hover { background: var(--surface-2); }
+.custom-apply { flex: 1; min-width: 0; padding: 2px 4px; color: var(--text); background: transparent; border: 0; border-radius: 6px; text-align: left; transition: color .14s ease; }
+.custom-apply b { display: block; overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.custom-apply small { display: block; margin-top: 1px; overflow: hidden; color: var(--muted-2); font-family: var(--mono); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.custom-apply:hover b { color: var(--blue); }
+.custom-mini { flex: 0 0 auto; height: 22px; margin-left: 4px; padding: 0 7px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font-size: 10px; line-height: 20px; transition: color .14s ease, border-color .14s ease; }
+.custom-mini:hover { color: var(--blue); border-color: rgba(13, 148, 136, .44); }
+.custom-mini.is-del:hover { color: var(--red); border-color: rgba(245, 108, 108, .5); }
+.custom-input { flex: 1; min-width: 0; height: 26px; margin: 0 4px 0 2px; padding: 0 7px; color: var(--text); background: var(--surface); border: 1px solid var(--blue); border-radius: 6px; outline: 0; font-size: 11.5px; }
+.custom-add { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-top: 1px solid var(--border); }
+.custom-add input { min-width: 0; height: 30px; padding: 0 8px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; outline: 0; font-size: 11.5px; transition: border-color .14s ease; }
+.custom-add input:focus { border-color: var(--blue); }
+.custom-add input[data-field="url"] { flex: 1 1 100%; font-family: var(--mono); font-size: 11px; }
+.custom-add input[data-field="name"] { flex: 1 1 110px; }
+.custom-add .btn { flex: 0 0 auto; height: 30px; padding: 0 12px; line-height: 28px; }
+.limit-line select { flex: 0 0 auto; height: 32px; margin-left: 6px; padding: 0 6px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; outline: 0; font-size: 11.5px; transition: border-color .14s ease; }
+.limit-line select:focus { border-color: var(--blue); }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes card-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes top-flow { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes dot-pulse { 0% { box-shadow: 0 0 0 0 rgba(103, 194, 58, .45); } 70% { box-shadow: 0 0 0 6px rgba(103, 194, 58, 0); } 100% { box-shadow: 0 0 0 0 rgba(103, 194, 58, 0); } }
+@keyframes dot-pulse-cyan { 0% { box-shadow: 0 0 0 0 rgba(9, 194, 222, .45); } 70% { box-shadow: 0 0 0 5px rgba(9, 194, 222, 0); } 100% { box-shadow: 0 0 0 0 rgba(9, 194, 222, 0); } }
+@keyframes halo-breathe { 0%, 100% { transform: scale(.92); opacity: .5; } 50% { transform: scale(1.08); opacity: 1; } }
+@keyframes start-ripple { from { transform: scale(.74); opacity: .85; } to { transform: scale(1.26); opacity: 0; } }
+.tool-card { animation: card-in .46s cubic-bezier(.2, .75, .3, 1) both; }
+.tool-card.is-running::before {
+  height: 3px;
+  background: linear-gradient(90deg, rgba(13, 148, 136, 0), #0d9488 28%, #09c2de 68%, rgba(9, 194, 222, 0));
+  background-size: 200% 100%;
+  animation: top-flow 1.5s linear infinite;
+}
+.metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.metric-item {
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+}
+.metric-label { color: var(--muted-2); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; }
+.metric-value { display: block; margin-top: 3px; color: var(--brand); font-size: 23px; font-weight: 800; line-height: 1.2; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.metric-value small { margin-left: 3px; color: var(--muted-2); font-size: 10px; font-weight: 500; letter-spacing: 0; }
+.metric-sub { display: block; margin-top: 1px; color: var(--muted-2); font-size: 10px; white-space: nowrap; }
+.metric-speed .metric-value { color: var(--cyan); }
+.run-status { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--muted-2); font-size: 11.5px; }
+.status-left { min-width: 0; display: flex; align-items: center; }
+.status-dot { width: 7px; height: 7px; flex: 0 0 7px; display: inline-block; margin-right: 6px; background: var(--muted-2); border-radius: 50%; }
+.status-dot.is-running { background: var(--green); box-shadow: 0 0 0 3px rgba(103, 194, 58, .14); animation: dot-pulse 1.8s ease-out infinite; }
+.status-dot.is-error { background: var(--red); }
+.status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-right { flex: 0 0 auto; margin-left: 10px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.action-zone { display: grid; place-items: center; padding: 18px 0 14px; }
+.start-button {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: #fff;
+  background: #485bed linear-gradient(145deg, #485bed, #6576ff);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 3px 8px #485bed, inset 0 2px 3px #6576ff;
+  transition: transform .16s ease, filter .16s ease, box-shadow .2s ease;
+}
+[data-theme="dark"] .start-button { box-shadow: 0 3px 14px rgba(72, 91, 237, .55), inset 0 2px 3px #6576ff; }
+.start-button:hover { filter: brightness(1.04); transform: scale(1.012); }
+.start-button:active { transform: scale(.98); }
+.start-icon { width: 42px; height: 42px; display: block; transition: transform .22s cubic-bezier(.3, 1.4, .5, 1); }
+.start-button:hover .start-icon { transform: scale(1.06); }
+.start-icon-stop { display: none; }
+.start-button::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border: 2px solid transparent;
+  border-top-color: #09c2de;
+  border-right-color: rgba(9, 194, 222, .35);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease;
+}
+.start-button.is-running { box-shadow: 0 5px 13px rgba(72, 91, 237, .38), inset 0 2px 3px #7180ff; }
+.start-button.is-running::after { opacity: 1; animation: run-orbit 1.35s linear infinite; }
+.start-button.is-running .start-icon-play { display: none; }
+.start-button.is-running .start-icon-stop { display: block; }
+.start-button.is-running::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(9, 194, 222, .34), rgba(9, 194, 222, 0) 68%);
+  animation: halo-breathe 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
+.start-button .start-ripple {
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgba(9, 194, 222, .8);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.start-button.is-rippling .start-ripple { animation: start-ripple .68s ease-out; }
+.start-button.is-launching { animation: run-enter .28s cubic-bezier(.2, .8, .3, 1); }
+.start-button.is-stopping { animation: run-exit .22s ease-out; }
+@keyframes run-orbit { to { transform: rotate(360deg); } }
+@keyframes run-enter { 0% { transform: scale(.96); } 100% { transform: scale(1); } }
+@keyframes run-exit { 0% { transform: scale(1); } 50% { transform: scale(.97); } 100% { transform: scale(1); } }
+.chart-wrap { position: relative; height: 176px; margin-top: 8px; padding: 8px 10px 4px; background: linear-gradient(180deg, var(--surface-2), var(--surface)); border: 1px solid var(--border); border-radius: 12px; }
+.chart-wrap canvas { width: 100%; height: 100%; display: block; }
+.chart-legend { position: absolute; top: 8px; right: 12px; color: var(--muted-2); font-size: 9.5px; letter-spacing: .08em; }
+.chart-legend::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; background: var(--muted-2); border-radius: 50%; vertical-align: 1px; transition: background .2s ease; }
+.tool-card.is-running .chart-legend::before { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+.chart-legend b { color: var(--cyan); font-weight: 700; }
+.chart-foot { margin-top: 6px; color: var(--muted-2); font-size: 10.5px; line-height: 1.6; }
+.chart-foot b { color: var(--cyan); font-weight: 700; }
+.chart-foot.is-live b { color: var(--cyan); }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 11px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 30px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color .14s ease, border-color .14s ease, background .14s ease, transform .12s ease;
+}
+.btn:hover { color: var(--blue); border-color: rgba(13, 148, 136, .44); }
+.btn:active { transform: scale(.985); }
+.btn-primary { color: #fff; background: var(--blue); border-color: var(--blue); }
+.btn-primary:hover { color: #fff; background: var(--blue-strong); border-color: var(--blue-strong); }
+.btn-sm { height: 26px; padding: 0 8px; font-size: 10.5px; line-height: 24px; border-radius: 6px; }
+.btn.is-danger { color: var(--red); background: rgba(245, 108, 108, .08); border-color: rgba(245, 108, 108, .5); }
+.btn.is-danger:hover { color: var(--red); background: rgba(245, 108, 108, .14); border-color: var(--red); }
+.btn[disabled] { color: var(--muted-2); background: var(--surface-2); border-color: var(--border); cursor: not-allowed; opacity: .7; }
+.toast {
+  position: fixed;
+  z-index: 90;
+  left: 50%;
+  bottom: 26px;
+  max-width: calc(100% - 40px);
+  padding: 10px 16px;
+  color: #fff;
+  background: rgba(22, 78, 99, .95);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .2);
+  font-size: 12.5px;
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+@media (max-width: 720px) {
+  .app-header { padding: 0 14px; }
+  .brand-mark { width: 34px; height: 34px; flex-basis: 34px; border-radius: 10px; font-size: 17px; }
+  .brand-title { font-size: 16px; }
+  .repo-link { display: inline-flex; height: 28px; margin-left: 6px; padding: 0 8px; border-radius: 8px; font-size: 10.5px; }
+  .page { width: calc(100% - 28px); padding-top: 12px; }
+  .tool-card { padding: 20px 16px 18px; border-radius: 16px; }
+  .tool-card::before { left: 16px; right: 16px; }
+  .settings-row { flex-direction: column; }
+  .thread-box { width: 100%; flex-basis: auto; }
+  .limit-box { flex-basis: auto; width: 100%; margin: 8px 0 0 0; }
+  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .metric-item { padding: 10px 11px; }
+  .metric-value { font-size: 19px; }
+  .metric-value small { font-size: 9px; }
+  .metric-sub { font-size: 9px; }
+  .run-status { align-items: flex-start; flex-direction: column; }
+  .status-right { margin: 3px 0 0 0; }
+  .mode-switch-label { display: none; }
+  .mode-switch button { min-width: 38px; padding: 0 6px; font-size: 11px; }
+
+  .custom-row .btn { padding: 0 8px; }
+  .settings-popover { position: fixed; top: 72px; right: 14px; left: auto; width: min(300px, calc(100vw - 28px)); }
+  .hist-overlay { padding: 0; align-items: stretch; }
+  .hist-modal { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; }
+  .hist-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; }
+  .hist-head { padding: 14px 14px 12px; }
+  .hist-head::before { left: 14px; right: 14px; }
+  .hist-toolbar { padding: 9px 12px; }
+  .hist-hint { display: none; }
+  .hist-body { padding: 4px 12px 16px; }
+  .hist-item { grid-template-columns: 44px minmax(0, 1fr); gap: 8px; }
+  .hist-stat b { font-size: 15px; }
+  .hist-foot { padding: 9px 12px; font-size: 9.5px; }
+}
+/* ---------- 引用 tariff 站点的 CSS 动画（仅视觉层，不改动本站资源类型与数据） ---------- */
+@keyframes tariff-fl1 { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(70px, 60px) scale(1.14); } }
+@keyframes tariff-fl2 { 0%, 100% { transform: translate(0, 0) scale(1.06); } 50% { transform: translate(-80px, 50px) scale(.92); } }
+@keyframes tariff-fl3 { 0%, 100% { transform: translate(0, 0) scale(.96); } 50% { transform: translate(60px, -70px) scale(1.12); } }
+@keyframes tariff-vin { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes tariff-dfin { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes tariff-oin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes tariff-pvin { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
+@keyframes tariff-min { from { opacity: 0; transform: translateY(24px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes tariff-chip-pop { 0% { transform: scale(.94); } 60% { transform: scale(1.03); } 100% { transform: scale(1); } }
+
+html::before,
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  border-radius: 50%;
+  filter: blur(70px);
+  pointer-events: none;
+  opacity: .16;
+  will-change: transform;
+}
+html::before {
+  width: 460px;
+  height: 460px;
+  top: -120px;
+  left: -90px;
+  background: radial-gradient(circle, rgba(13, 148, 136, .55), rgba(13, 148, 136, 0) 70%);
+  animation: tariff-fl1 22s ease-in-out infinite;
+}
+body::before {
+  width: 380px;
+  height: 380px;
+  top: 22%;
+  right: -120px;
+  background: radial-gradient(circle, rgba(9, 194, 222, .5), rgba(9, 194, 222, 0) 70%);
+  animation: tariff-fl2 26s ease-in-out infinite;
+}
+body::after {
+  width: 420px;
+  height: 420px;
+  bottom: -140px;
+  left: 18%;
+  background: radial-gradient(circle, rgba(45, 212, 191, .45), rgba(45, 212, 191, 0) 70%);
+  animation: tariff-fl3 30s ease-in-out infinite;
+}
+[data-theme="dark"] html::before,
+[data-theme="dark"] body::before,
+[data-theme="dark"] body::after { opacity: .24; }
+.page { position: relative; z-index: 1; }
+
+.metric-item {
+  position: relative;
+  overflow: hidden;
+  transition: transform .3s cubic-bezier(.4, 0, .2, 1), box-shadow .3s ease, border-color .3s ease;
+}
+.metric-item::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, .2) 48%, transparent 64%);
+  transform: translateX(-130%);
+  transition: transform .85s cubic-bezier(.4, 0, .2, 1);
+}
+[data-theme="dark"] .metric-item::after { background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, .1) 48%, transparent 64%); }
+.metric-item:hover { transform: translateY(-3px); border-color: var(--border-strong); box-shadow: var(--shadow); }
+.metric-item:hover::after { transform: translateX(130%); }
+
+.btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(35, 52, 74, .12); }
+.btn:active { transform: translateY(0) scale(.985); box-shadow: none; }
+
+.source-popover { animation: tariff-pvin .24s cubic-bezier(.22, 1, .36, 1); transform-origin: top center; }
+.settings-popover,
+.custom-popover { animation: tariff-pvin .24s cubic-bezier(.22, 1, .36, 1); transform-origin: top right; }
+.hist-modal { animation: tariff-min .32s cubic-bezier(.22, 1, .36, 1); }
+
+
+.option-item { animation: tariff-oin .22s cubic-bezier(.22, 1, .36, 1) both; }
+.option-item:nth-child(2) { animation-delay: .015s; }
+.option-item:nth-child(3) { animation-delay: .03s; }
+.option-item:nth-child(4) { animation-delay: .045s; }
+.option-item:nth-child(5) { animation-delay: .06s; }
+.option-item:nth-child(6) { animation-delay: .075s; }
+.option-item:nth-child(n+13) { animation: none; }
+
+@media (max-width: 400px) {
+  .brand-mark { width: 32px; height: 32px; flex-basis: 32px; margin-right: 8px; font-size: 16px; }
+  .brand-title { font-size: 15px; }
+  .icon-btn { margin-right: 4px; }
+  .mode-switch button { min-width: 33px; padding: 0 4px; font-size: 10.5px; }
+  .repo-link { margin-left: 4px; padding: 0 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+  html::before, body::before, body::after { animation: none !important; }
+}
+
+/* 防烧屏黑屏 */
+.blackout { position: fixed; inset: 0; outline: none; z-index: 9999; display: grid; place-items: center; background: #000; touch-action: none; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+.blackout[hidden] { display: none; }
+.blackout-hint { color: #2b2b2b; font-size: 12px; letter-spacing: .08em; pointer-events: none; opacity: 1; transition: opacity .7s ease .5s; }
+.blackout.is-idle .blackout-hint { opacity: 0; }
+/* 黑屏期间只保留纯黑层：停掉所有动画与背景渐变，其余节点不参与渲染 */
+html.is-blackout::before,
+html.is-blackout body::before,
+html.is-blackout body::after { display: none !important; }
+html.is-blackout body > *:not(#blackout) { display: none !important; }
+html.is-blackout *, html.is-blackout *::before, html.is-blackout *::after { animation: none !important; }
+/* 空转运行时全页去开销：停掉背景渐变常驻动画 */
+html.is-low-power::before,
+html.is-low-power body::before,
+html.is-low-power body::after { display: none !important; }
+html.is-low-power *, html.is-low-power *::before, html.is-low-power *::after { animation: none !important; }
+</style>
+</head>
+<body>
+<header class="app-header" id="appHeader">
+  <a class="brand" href="https://www.iptoushi.com/" target="_blank" rel="noopener">
+    <span class="brand-mark" aria-hidden="true">⇅</span>
+    <span class="brand-copy">
+      <span class="brand-title">流量消耗器</span>
+    </span>
+  </a>
+  <div class="header-actions">
+    <div class="settings-wrap">
+      <button class="icon-btn" id="settingsBtn" type="button" aria-expanded="false" aria-haspopup="dialog" aria-label="设置" title="设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.5 14.6a1.6 1.6 0 0 0 .32 1.77l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.6 1.6 0 0 0-1.77-.32 1.6 1.6 0 0 0-.97 1.47V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.46 1.6 1.6 0 0 0-1.77.32l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.6 1.6 0 0 0 .32-1.77 1.6 1.6 0 0 0-1.47-.97H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.46-1 1.6 1.6 0 0 0-.32-1.77l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.6 1.6 0 0 0 1.77.32H9a1.6 1.6 0 0 0 .97-1.47V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 .97 1.46 1.6 1.6 0 0 0 1.77-.32l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.6 1.6 0 0 0-.32 1.77V9a1.6 1.6 0 0 0 1.47.97H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.4.63z"/></svg>
+        <span class="update-dot" id="updateDot" hidden aria-hidden="true"></span>
+      </button>
+      <div class="settings-popover" id="settingsPopover" role="dialog" aria-label="设置" hidden>
+        <div class="pop-head"><span>设置</span><small>保存在本机</small></div>
+        <label class="switch-row">
+          <span class="switch-copy"><b>页面打开时自动运行</b><small>进入页面后自动开始，无需再点开始按钮</small></span>
+          <input id="optAutoStart" type="checkbox"><span class="switch-ui" aria-hidden="true"></span>
+        </label>
+        <label class="switch-row">
+          <span class="switch-copy"><b>防烧屏自动黑屏</b><small>点击启动立即全屏，5 秒后进入纯黑界面，轻触屏幕退出</small></span>
+          <input id="optBurnIn" type="checkbox"><span class="switch-ui" aria-hidden="true"></span>
+        </label>
+        <label class="switch-row" id="wakeRow">
+          <span class="switch-copy"><b>屏幕常亮</b><small id="wakeHint">开启后保持屏幕不自动熄灭</small></span>
+          <input id="optWakeLock" type="checkbox"><span class="switch-ui" aria-hidden="true"></span>
+        </label>
+        <button class="pop-action" id="historyBtn" type="button" aria-haspopup="dialog">
+          <span class="pop-copy"><b>历史记录</b><small>查看本机的流量与启停记录</small></span>
+          <span class="pop-badge" id="historyCount">0</span>
+          <span class="pop-chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="pop-action update-action" id="updateAction" type="button" hidden>
+          <span class="update-ico" id="updateIco" aria-hidden="true">
+            <svg class="ico-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            <svg class="ico-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          </span>
+          <span class="pop-copy">
+            <b id="updateTitle">云端已更新</b>
+            <small id="updateLocal">版本 —</small>
+            <small class="update-remote" id="updateRemote" hidden>云端版本 —</small>
+            <small class="update-note" id="updateNote" hidden></small>
+          </span>
+          <span class="update-tag" id="updateTag">立即更新</span>
+        </button>
+        <div class="pop-foot">本站首次加载慢，后续秒进；历史记录仅保存于本地。</div>
+      </div>
+    </div>
+    <div class="mode-switch" role="group" aria-label="下载方式">
+      <span class="mode-switch-label">下载</span>
+      <button type="button" data-mode="stream" class="active" aria-pressed="true" title="流式读取（fetch + ReadableStream）：精确统计，需要 CORS">流式</button>
+      <button type="button" data-mode="xhr" aria-pressed="false" title="XHR 进度事件：兼容性好，需要 CORS">XHR</button>
+    </div>
+    <a class="repo-link" href="https://rdtscx.github.io/fp/" target="_blank" rel="noopener">FP</a>
+  </div>
+</header>
+
+<main class="page">
+  <section class="tool-card">
+    <div class="control-label">
+      <span>测速源</span>
+      <span class="control-hint" id="sourceCount">已载入全部测速源</span>
+    </div>
+    <div class="source-picker">
+      <button class="source-trigger" id="sourceTrigger" type="button" aria-expanded="false" aria-haspopup="listbox">
+        <span class="source-main">
+          <span class="source-name" id="sourceName">选择测速源</span>
+          <span class="source-url" id="sourceUrl">—</span>
+        </span>
+        <span class="source-side">
+          <span class="cors-tag" id="corsTag" hidden>CORS</span>
+          <span class="chevron" aria-hidden="true">⌄</span>
+        </span>
+      </button>
+      <div class="source-popover" id="sourcePopover" hidden>
+        <div class="popover-search">
+          <input id="sourceSearch" type="search" placeholder="搜索 325 条资源链接（名称 / 域名 / 类型）" autocomplete="off" aria-label="搜索测速源">
+        </div>
+        <div class="source-options" id="sourceOptions" role="listbox" aria-label="测速源列表"></div>
+      </div>
+    </div>
+
+    <div class="custom-row">
+      <input id="customUrl" type="url" placeholder="或粘贴自定义直链（需支持 CORS）" autocomplete="off" spellcheck="false" aria-label="自定义测速链接">
+      <button class="btn" id="useCustom" type="button">使用</button>
+      <button class="btn" id="copyCurrent" type="button">复制</button>
+      <a class="btn" id="openCurrent" href="#" target="_blank" rel="noopener">打开</a>
+      <div class="custom-menu">
+        <button class="btn" id="customListBtn" type="button" aria-expanded="false" aria-haspopup="dialog">自定义</button>
+        <div class="custom-popover" id="customPopover" role="dialog" aria-label="自定义资源" hidden>
+          <div class="pop-head"><span>自定义资源</span><small id="customCount">空</small></div>
+          <div class="custom-list" id="customList"></div>
+          <div class="custom-add">
+            <input id="customLink" data-field="url" type="url" placeholder="粘贴资源直链 https://…" autocomplete="off" spellcheck="false" aria-label="资源直链">
+            <input id="customName" data-field="name" type="text" placeholder="名称（可选）" autocomplete="off" maxlength="24" aria-label="资源名称">
+            <button class="btn btn-primary" id="customAdd" type="button">加入列表</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mode-note" id="modeNote">
+      <span class="mode-badge" id="modeBadge">流式读取</span>
+      <span class="mode-text" id="modeText">ReadableStream 逐块读取，字节与速度精确。</span>
+    </div>
+
+    <div class="settings-row">
+      <div class="thread-box" id="threadBox">
+        <div class="setting-head"><span>运行线程</span><b id="threadValue">8</b></div>
+        <div class="range-line">
+          <input id="threadRange" type="range" min="1" max="32" step="1" value="8" aria-label="运行线程">
+          <span class="range-value" id="threadValueText">8</span>
+        </div>
+      </div>
+      <div class="limit-box" id="limitBox">
+        <div class="setting-head"><span>目标流量</span><span>0 = 不限</span></div>
+        <div class="limit-line">
+          <input id="limitInput" type="number" min="0" step="0.01" value="0" inputmode="decimal" aria-label="目标流量">
+          <select id="limitUnit" aria-label="流量单位">
+            <option value="KB">KB</option>
+            <option value="MB" selected>MB</option>
+            <option value="GB">GB</option>
+            <option value="TB">TB</option>
+          </select>
+        </div>
+      </div>
+      <div class="limit-box" id="idleBox" hidden>
+        <div class="setting-head"><span>亮屏计时</span><span>0 = 不限</span></div>
+        <div class="limit-line">
+          <input id="idleInput" type="number" min="0" step="1" value="0" inputmode="numeric" aria-label="亮屏计时">
+          <select id="idleUnit" aria-label="计时单位">
+            <option value="s">秒</option>
+            <option value="m" selected>分钟</option>
+            <option value="h">小时</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-hint">
+      <span id="saveHint">更改会自动保存在本机</span>
+      <button class="reset-link" id="resetSettings" type="button">恢复默认</button>
+    </div>
+
+    <div class="metric-grid">
+      <div class="metric-item">
+        <span class="metric-label">已消耗流量</span>
+        <span class="metric-value"><span id="totalValue">0.00</span><small id="totalUnit">MB</small></span>
+        <span class="metric-sub" id="totalSub">等待开始</span>
+      </div>
+      <div class="metric-item metric-speed">
+        <span class="metric-label">当前速度</span>
+        <span class="metric-value"><span id="speedValue">0.00</span><small id="speedUnit">MB/s</small></span>
+        <span class="metric-sub" id="speedSub">≈ 0.00 Mbps</span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-label">平均速度</span>
+        <span class="metric-value"><span id="avgValue">0.00</span><small id="avgUnit">MB/s</small></span>
+        <span class="metric-sub" id="avgSub">≈ 0.00 Mbps</span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-label" id="timeLabel">时间</span>
+        <span class="metric-value"><span id="timeValue">00:00:00</span></span>
+        <span class="metric-sub" id="timeSub">未设目标</span>
+      </div>
+    </div>
+
+    <div class="run-status">
+      <div class="status-left"><span class="status-dot" id="statusDot"></span><span class="status-text" id="statusText">等待启动</span></div>
+      <div class="status-right"><span id="runtime">00:00:00</span> · <span id="requests">0</span> 次请求 · <span id="fails">0</span> 失败</div>
+    </div>
+
+    <div class="action-zone">
+      <button class="start-button" id="startButton" type="button" aria-label="开始测试">
+        <svg class="start-icon start-icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        <svg class="start-icon start-icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+        <span class="start-ripple" aria-hidden="true"></span>
+      </button>
+    </div>
+
+    <div class="chart-wrap">
+      <canvas id="speedChart" aria-label="前 60 秒每秒速率曲线，带时间刻度"></canvas>
+      <div class="chart-legend">每秒速率 <b id="chartUnitLabel">MB/s</b></div>
+    </div>
+    <div class="chart-foot" id="rateNote">倒计时基准：未设目标流量</div>
+  </section>
+
+</main>
+
+<div class="blackout" id="blackout" hidden role="dialog" aria-modal="true" tabindex="-1" aria-label="防烧屏黑屏，轻触屏幕退出">
+  <span class="blackout-hint" id="blackoutHint">轻触屏幕退出</span>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="hist-overlay" id="historyOverlay" hidden>
+  <div class="hist-modal" id="historyModal" role="dialog" aria-modal="true" aria-labelledby="historyTitle" tabindex="-1">
+    <div class="hist-head">
+      <span class="hist-mark" aria-hidden="true">⇅</span>
+      <div class="hist-head-copy">
+        <b id="historyTitle">历史记录</b>
+        <small>运行流量、启停事件与汇总数据 · 仅保存在本机</small>
+      </div>
+      <button class="hist-close" id="historyClose" type="button" aria-label="关闭历史记录">×</button>
+    </div>
+    <div class="hist-stats" id="historyStats"></div>
+    <div class="hist-toolbar">
+      <div class="hist-tabs" id="historyTabs" role="tablist" aria-label="记录筛选">
+        <button class="hist-tab active" type="button" data-hist-filter="all" role="tab" aria-selected="true">全部</button>
+        <button class="hist-tab" type="button" data-hist-filter="traffic" role="tab" aria-selected="false">流量</button>
+        <button class="hist-tab" type="button" data-hist-filter="events" role="tab" aria-selected="false">启停</button>
+      </div>
+      <div class="hist-actions">
+        <span class="hist-hint">本机存储 · 不上传</span>
+        <button class="btn btn-sm" id="historyClear" type="button">清空记录</button>
+      </div>
+    </div>
+    <div class="hist-body" id="historyBody"></div>
+    <div class="hist-foot">
+      <span id="historyFootNote">本机 0 次运行</span>
+      <span>保留最近 120 次运行 · 240 条事件</span>
+    </div>
+  </div>
+</div>
+
+<script src="sources.js"></script>
+<script>
+var APP_VERSION = '20261212.12';
+var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8 位，作为本地框架版本指纹
+
+</script>
+<script>
+(function () {
+  'use strict';
+
+  var sites = DATA.sites || [];
+  var ALL = [];
+  for (var si = 0; si < sites.length; si++) {
+    var site = sites[si];
+    for (var sj = 0; sj < (site.sources || []).length; sj++) {
+      var src = site.sources[sj];
+      ALL.push({ site: site.badge, siteName: site.name, label: src.label, url: src.url, kind: src.kind || 'other', kindLabel: src.kindLabel || '其他' });
+    }
+  }
+
+  var URL_LABEL = {};
+  for (var ui = 0; ui < ALL.length; ui++) URL_LABEL[ALL[ui].url] = ALL[ui].label;
+
+  var KIND_ORDER = ['stream', 'video', 'image', 'audio', 'package', 'archive', 'script', 'style', 'font', 'other'];
+  var KIND_INDEX = {};
+  for (var ki = 0; ki < KIND_ORDER.length; ki++) KIND_INDEX[KIND_ORDER[ki]] = ki;
+  var SITE_INDEX = {};
+  for (var sn = 0; sn < sites.length; sn++) SITE_INDEX[sites[sn].badge] = sn;
+  ALL.sort(function (a, b) {
+    var ka = KIND_INDEX[a.kind], kb = KIND_INDEX[b.kind];
+    if (ka !== kb) return ka - kb;
+    var sa = SITE_INDEX[a.site], sb = SITE_INDEX[b.site];
+    if (sa !== sb) return sa - sb;
+    var byLabel = a.label.localeCompare(b.label, 'zh-CN');
+    if (byLabel !== 0) return byLabel;
+    return a.url.localeCompare(b.url);
+  });
+
+  var CORS_HOSTS = ['speed.cloudflare.com', 'test.b-cdn.net', 'clouvider.net', 'datapacket.com', 'img.mcloud.139.com'];
+  function isKnownCorsHost(url) {
+    for (var i = 0; i < CORS_HOSTS.length; i++) {
+      if (url.indexOf(CORS_HOSTS[i]) !== -1) return true;
+    }
+    return false;
+  }
+  // 内置源已逐条验证支持流式(fetch)与 XHR 跨域请求；自定义源按已知 CORS 域名白名单回退判断
+  function isCors(url) {
+    return !!URL_LABEL[url] || isKnownCorsHost(url);
+  }
+
+  function isRecommended(url) {
+    if (!isKnownCorsHost(url)) return false;
+    if (url.indexOf('speed.cloudflare.com') !== -1) {
+      var m = url.match(/bytes=(\d+)/);
+      if (m && Number(m[1]) > 8000000) return false;
+    }
+    return true;
+  }
+
+  var CURATED = [
+    { site: '推荐', siteName: '内置推荐', label: '中国移动云盘高速 1_定向 · 117.9 MB', url: 'https://yun.mcloud.139.com/mCloudPc/v832/mCloud_Setup-001.exe' }
+  ];
+  var DEFAULT_URL = CURATED[0].url;
+  var defaultItem = CURATED[0];
+  // 空转源：不请求任何资源，只跑计时并配合屏幕常亮 + 防烧屏黑屏保持页面在前台
+  var IDLE_SOURCE = { idle: true, url: '', label: '无链接空转 · 不消耗流量', site: '空转', siteName: '空转' };
+
+  var state = {
+    current: defaultItem,
+    mode: 'stream',
+    running: false,
+    idle: false,
+    idleTargetMs: 0,
+    idleDeadline: 0,
+    idleEndTimer: 0,
+    total: 0,
+    startTime: 0,
+    lastBytes: 0,
+    lastTime: 0,
+    speedBps: 0,
+    peakBps: 0,
+    requests: 0,
+    fails: 0,
+    idleFails: 0,
+    samples: [],
+    tsRateBps: 0,
+    secBytes: 0,
+    secTime: 0,
+    controller: null,
+    xhrs: [],
+    uiTimer: null,
+    chartTimer: null,
+    chartRaf: 0,
+    limitBytes: 0,
+    threads: 8,
+    errorShown: false,
+    popoverOpen: false,
+    customSources: [],
+    customEdit: -1,
+    settingsOpen: false,
+    customOpen: false,
+    historyOpen: false,
+    historyFilter: 'all',
+    historyClearAt: 0,
+    history: null,
+    autoStart: false,
+    burnIn: false,
+    wakeLock: false,
+    wakeAutoReleased: false,
+    limitUnit: 'MB',
+    hydrated: false,
+    metricTarget: null,
+    runId: 0,
+    idleRestore: null,
+    reducedMotion: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  };
+
+  var el = {
+    sourceTrigger: document.getElementById('sourceTrigger'),
+    sourcePopover: document.getElementById('sourcePopover'),
+    sourceOptions: document.getElementById('sourceOptions'),
+    sourceSearch: document.getElementById('sourceSearch'),
+    sourceName: document.getElementById('sourceName'),
+    sourceUrl: document.getElementById('sourceUrl'),
+    corsTag: document.getElementById('corsTag'),
+    modeBadge: document.getElementById('modeBadge'),
+    modeText: document.getElementById('modeText'),
+    saveHint: document.getElementById('saveHint'),
+    customUrl: document.getElementById('customUrl'),
+    totalValue: document.getElementById('totalValue'),
+    totalUnit: document.getElementById('totalUnit'),
+    totalSub: document.getElementById('totalSub'),
+    speedValue: document.getElementById('speedValue'),
+    speedUnit: document.getElementById('speedUnit'),
+    speedSub: document.getElementById('speedSub'),
+    avgValue: document.getElementById('avgValue'),
+    avgUnit: document.getElementById('avgUnit'),
+    avgSub: document.getElementById('avgSub'),
+    timeValue: document.getElementById('timeValue'),
+    timeSub: document.getElementById('timeSub'),
+    runtime: document.getElementById('runtime'),
+    timeLabel: document.getElementById('timeLabel'),
+    requests: document.getElementById('requests'),
+    fails: document.getElementById('fails'),
+    statusText: document.getElementById('statusText'),
+    statusDot: document.getElementById('statusDot'),
+    startButton: document.getElementById('startButton'),
+    threadRange: document.getElementById('threadRange'),
+    threadValue: document.getElementById('threadValue'),
+    threadValueText: document.getElementById('threadValueText'),
+    limitInput: document.getElementById('limitInput'),
+    limitUnit: document.getElementById('limitUnit'),
+    threadBox: document.getElementById('threadBox'),
+    limitBox: document.getElementById('limitBox'),
+    idleBox: document.getElementById('idleBox'),
+    idleInput: document.getElementById('idleInput'),
+    idleUnit: document.getElementById('idleUnit'),
+    settingsBtn: document.getElementById('settingsBtn'),
+    settingsPopover: document.getElementById('settingsPopover'),
+    optAutoStart: document.getElementById('optAutoStart'),
+    optBurnIn: document.getElementById('optBurnIn'),
+    optWakeLock: document.getElementById('optWakeLock'),
+    wakeRow: document.getElementById('wakeRow'),
+    wakeHint: document.getElementById('wakeHint'),
+    historyBtn: document.getElementById('historyBtn'),
+    historyCount: document.getElementById('historyCount'),
+    historyOverlay: document.getElementById('historyOverlay'),
+    historyModal: document.getElementById('historyModal'),
+    historyBody: document.getElementById('historyBody'),
+    historyStats: document.getElementById('historyStats'),
+    historyTabs: document.getElementById('historyTabs'),
+    historyClear: document.getElementById('historyClear'),
+    historyClose: document.getElementById('historyClose'),
+    customListBtn: document.getElementById('customListBtn'),
+    customPopover: document.getElementById('customPopover'),
+    customList: document.getElementById('customList'),
+    customCount: document.getElementById('customCount'),
+    customLink: document.getElementById('customLink'),
+    customName: document.getElementById('customName'),
+    canvas: document.getElementById('speedChart'),
+    rateNote: document.getElementById('rateNote'),
+    chartUnitLabel: document.getElementById('chartUnitLabel'),
+    toolCard: document.querySelector('.tool-card'),
+    toast: document.getElementById('toast')
+  };
+
+  // 点击处理里若重绘了弹层内容，e.target 可能已从 DOM 中移除，
+  // 此时用 element.contains(e.target) 判断「是否点在弹层内」会误判成点击外部而把弹层关掉。
+  // composedPath 是事件派发时的路径快照，节点被移除后依然有效。
+  function inEventPath(e, node) {
+    if (!node) return false;
+    if (e.composedPath) {
+      var path = e.composedPath();
+      for (var i = 0; i < path.length; i++) if (path[i] === node) return true;
+      return false;
+    }
+    return node.contains(e.target);
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+  function formatBytes(bytes, digits) {
+    if (!bytes || bytes < 0) bytes = 0;
+    var units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
+    var v = bytes, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v = v / 1024; i++; }
+    var d = digits == null ? (i === 0 ? 0 : 2) : digits;
+    // 1023.996KB 四舍五入后会显示成「1024.00 KB」，进位到下一个单位
+    if (Number(v.toFixed(d)) >= 1024 && i < units.length - 1) { v = v / 1024; i++; }
+    return { value: v.toFixed(d), unit: units[i] };
+  }
+
+  function formatSpeed(bytesPerSec) {
+    var f = formatBytes(bytesPerSec, 2);
+    return f.value + ' ' + f.unit + '/s';
+  }
+
+  // 目标流量按实际字节精确换算：最多保留 3 位小数，并去除末尾无意义的 0
+  function formatLimitText(bytes) {
+    var units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
+    var v = bytes, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v = v / 1024; i++; }
+    if (i > 0 && Number(v.toFixed(3)) >= 1024 && i < units.length - 1) { v = v / 1024; i++; }
+    var s = i === 0 ? String(Math.round(v)) : String(Number(v.toFixed(3)));
+    return s + ' ' + units[i];
+  }
+
+  // 比特速率副标同样按量级自适应，极高速率下不出现超长 Mbps 数字
+  function formatBits(bitsPerSec) {
+    var units = ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps', 'Pbps', 'Ebps'];
+    var v = Math.max(0, bitsPerSec || 0), i = 0;
+    while (v >= 1000 && i < units.length - 1) { v = v / 1000; i++; }
+    return (v >= 100 ? v.toFixed(0) : v.toFixed(2)) + ' ' + units[i];
+  }
+
+  function formatClock(ms) {
+    var sec = Math.max(0, Math.floor(ms / 1000));
+    return pad2(Math.floor(sec / 3600)) + ':' + pad2(Math.floor((sec % 3600) / 60)) + ':' + pad2(sec % 60);
+  }
+
+  function formatWallClock(ms) {
+    var d = new Date(ms);
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+
+  function toast(text) {
+    el.toast.textContent = text;
+    el.toast.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.toast.classList.remove('show'); }, 1900);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return legacyCopy(text); });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  var MODE_META = {
+    stream: { name: '流式读取', short: '流式', badge: '精确', text: 'ReadableStream 逐块读取，字节与速度精确。' },
+    xhr: { name: 'XHR 进度', short: 'XHR', badge: '兼容', text: 'onprogress 直接统计已接收字节；单次最多 16MB 后自动断开重连。' }
+  };
+
+  function setMode(mode, silent) {
+    if (!MODE_META[mode]) return;
+    if (state.running) stopTest();
+    state.mode = mode;
+    updateModeUI();
+    saveSettings();
+    if (!silent) toast('已切换为' + MODE_META[mode].name);
+  }
+
+  function updateModeUI() {
+    var meta = MODE_META[state.mode] || MODE_META.stream;
+    var btns = document.querySelectorAll('[data-mode]');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-mode') === state.mode;
+      btns[i].classList.toggle('active', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    el.modeBadge.textContent = meta.name;
+    el.modeText.textContent = meta.text;
+    if (!state.running) updateMetrics();
+  }
+
+  var SETTINGS_KEY = 'traffic.consumer.settings.v1';
+  var CUSTOM_KEY = 'traffic.consumer.customSources.v1';
+  var UNIT_BYTES = { KB: 1024, MB: 1024 * 1024, GB: 1024 * 1024 * 1024, TB: 1024 * 1024 * 1024 * 1024 };
+  var IDLE_UNITS = { s: 1000, m: 60000, h: 3600000 };
+
+  function loadSettings() {
+    try {
+      var raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) return null;
+      var d = JSON.parse(raw);
+      if (!d || (d.v !== 1 && d.v !== 2)) return null;
+      return d;
+    } catch (e) { return null; }
+  }
+
+  function limitValueOf() {
+    var v = parseFloat(el.limitInput.value);
+    if (!isFinite(v) || v < 0) return 0;
+    return Math.round(v * 1000) / 1000;
+  }
+
+  function idleTargetValue() {
+    var v = parseFloat(el.idleInput.value);
+    if (!isFinite(v) || v <= 0) return 0;
+    var f = IDLE_UNITS[el.idleUnit.value] || 60000;
+    // setTimeout 超过 2^31-1 毫秒会溢出成立即触发，上限按约 24.8 天封顶
+    return Math.min(2147483647, Math.max(1000, Math.round(v * f)));
+  }
+
+  function saveSettings() {
+    if (!state.hydrated) return;
+    try {
+      var src = state.current || {};
+      // 空转期间的自动黑屏/屏幕常亮是临时强制开启的，任何保存都要写回用户原值，
+      // 否则空转中直接关闭页面会把临时开关固化成本机设置。
+      var pref = state.idleRestore || state;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        v: 2,
+        mode: state.mode,
+        source: { url: src.url, label: src.label, site: src.site, siteName: src.siteName, idle: !!src.idle },
+        customUrl: el.customUrl.value,
+        threads: state.threads,
+        limitValue: limitValueOf(),
+        limitUnit: state.limitUnit,
+        idleValue: Number(el.idleInput.value) || 0,
+        idleUnit: el.idleUnit.value,
+        autoStart: !!pref.autoStart,
+        burnIn: !!pref.burnIn,
+        wakeLock: !!pref.wakeLock
+      }));
+      if (el.saveHint) el.saveHint.textContent = '已保存到本机 · 再次打开会自动恢复';
+    } catch (e) {}
+  }
+
+  function restoreSettings() {
+    var d = loadSettings();
+    if (!d) return null;
+    if (MODE_META[d.mode]) state.mode = d.mode;
+    if (d.source && d.source.idle) {
+      state.current = IDLE_SOURCE;
+    } else if (d.source && typeof d.source.url === 'string' && /^https?:\/\//i.test(d.source.url)) {
+      state.current = {
+        url: d.source.url,
+        label: d.source.label || '已保存的测速源',
+        site: d.source.site || '已保存',
+        siteName: d.source.siteName || '已保存'
+      };
+      // 内置源名称随数据更新（按 URL 校正本机缓存的旧名称）；自定义源不在映射中，保持用户命名
+      if (URL_LABEL[d.source.url]) state.current.label = URL_LABEL[d.source.url];
+    }
+    var t = Number(d.threads);
+    if (isFinite(t)) {
+      t = Math.max(1, Math.min(32, Math.round(t)));
+      state.threads = t;
+      el.threadRange.value = t;
+    }
+    var unit = UNIT_BYTES[d.limitUnit] ? d.limitUnit : 'MB';
+    state.limitUnit = unit;
+    el.limitUnit.value = unit;
+    var lim = d.v >= 2 ? Number(d.limitValue) : Number(d.limitMb);
+    if (isFinite(lim)) el.limitInput.value = String(Math.max(0, Math.round(lim * 1000) / 1000));
+    el.idleUnit.value = IDLE_UNITS[d.idleUnit] ? d.idleUnit : 'm';
+    var idleVal = Number(d.idleValue);
+    if (isFinite(idleVal)) el.idleInput.value = String(Math.max(0, Math.round(idleVal)));
+    state.autoStart = !!d.autoStart;
+    state.burnIn = !!d.burnIn;
+    state.wakeLock = !!d.wakeLock;
+    el.optAutoStart.checked = state.autoStart;
+    el.optBurnIn.checked = state.burnIn;
+    el.optWakeLock.checked = state.wakeLock;
+    return d;
+  }
+
+  function resetSettings() {
+    if (state.running) stopTest();
+    state.hydrated = false;
+    try { localStorage.removeItem(SETTINGS_KEY); } catch (e) {}
+    state.current = CURATED[0];
+    state.mode = 'stream';
+    state.limitBytes = 0;
+    state.limitUnit = 'MB';
+    state.autoStart = false;
+    state.burnIn = false;
+    state.wakeLock = false;
+    state.wakeAutoReleased = false;
+    cancelAutoBurn();
+    releaseWakeLock();
+    el.customUrl.value = '';
+    el.limitInput.value = '0';
+    el.limitUnit.value = 'MB';
+    el.idleInput.value = '0';
+    el.idleUnit.value = 'm';
+    el.optAutoStart.checked = false;
+    el.optBurnIn.checked = false;
+    el.optWakeLock.checked = false;
+    updateWakeLockUI();
+    setThreads(8);
+    updateSourceUI();
+    updateModeUI();
+    updateLimit();
+    updateMetrics();
+    drawChart();
+    el.saveHint.textContent = '已恢复默认设置';
+    state.hydrated = true;
+    toast('已恢复默认设置');
+  }
+
+  /* ---------- 本地历史记录（流量 + 启停） ---------- */
+  var HISTORY_KEY = 'traffic.consumer.history.v1';
+  var HISTORY_MAX_RUNS = 120;
+  var HISTORY_MAX_EVENTS = 240;
+
+  function historyId() {
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  }
+
+  function emptyHistory() { return { v: 1, runs: [], events: [], active: null }; }
+
+  function normalizeHistoryRun(raw) {
+    var startedAt = Number(raw.startedAt);
+    if (!isFinite(startedAt) || startedAt <= 0) return null;
+    var endedAt = Number(raw.endedAt) || startedAt;
+    var bytes = Math.max(0, Number(raw.bytes) || 0);
+    return {
+      id: String(raw.id || historyId()),
+      startedAt: startedAt,
+      endedAt: endedAt,
+      durationMs: Math.max(0, Number(raw.durationMs) || (endedAt - startedAt)),
+      bytes: bytes,
+      requests: Math.max(0, Number(raw.requests) || 0),
+      fails: Math.max(0, Number(raw.fails) || 0),
+      mode: MODE_META[raw.mode] ? raw.mode : 'stream',
+      threads: Math.max(1, Math.min(32, Number(raw.threads) || 1)),
+      limitBytes: Math.max(0, Number(raw.limitBytes) || 0),
+      avgBps: Math.max(0, Number(raw.avgBps) || 0),
+      peakBps: Math.max(0, Number(raw.peakBps) || 0),
+      reason: String(raw.reason || 'manual'),
+      trigger: String(raw.trigger || 'manual'),
+      source: {
+        url: String((raw.source && raw.source.url) || ''),
+        label: String((raw.source && raw.source.label) || '未记录测速源').slice(0, 60)
+      }
+    };
+  }
+
+  function normalizeHistoryEvent(raw) {
+    var t = Number(raw.t);
+    if (!isFinite(t) || t <= 0) return null;
+    return {
+      id: String(raw.id || historyId()),
+      t: t,
+      type: raw.type === 'stop' ? 'stop' : 'start',
+      reason: String(raw.reason || ''),
+      trigger: String(raw.trigger || 'manual'),
+      mode: MODE_META[raw.mode] ? raw.mode : 'stream',
+      threads: Math.max(1, Math.min(32, Number(raw.threads) || 1)),
+      bytes: Math.max(0, Number(raw.bytes) || 0),
+      durationMs: Math.max(0, Number(raw.durationMs) || 0),
+      label: String(raw.label || '未记录测速源').slice(0, 60),
+      runId: String(raw.runId || ''),
+      url: String(raw.url || '')
+    };
+  }
+
+  function loadHistory() {
+    var h = emptyHistory();
+    try {
+      var d = JSON.parse(localStorage.getItem(HISTORY_KEY) || 'null');
+      if (!d || typeof d !== 'object') return h;
+      if (Array.isArray(d.runs)) {
+        for (var i = 0; i < d.runs.length; i++) {
+          var r = normalizeHistoryRun(d.runs[i] || {});
+          if (r) h.runs.push(r);
+        }
+      }
+      if (Array.isArray(d.events)) {
+        for (var j = 0; j < d.events.length; j++) {
+          var e = normalizeHistoryEvent(d.events[j] || {});
+          if (e) h.events.push(e);
+        }
+      }
+      h.runs.sort(function (a, b) { return a.startedAt - b.startedAt; });
+      h.events.sort(function (a, b) { return a.t - b.t; });
+      // 上次页面被直接关闭时留下的运行：补一条中断记录
+      if (d.active && typeof d.active === 'object') {
+        var active = normalizeHistoryRun(d.active);
+        if (active) {
+          active.endedAt = Math.max(active.startedAt, Number(d.active.interruptedAt) || Number(d.active.updatedAt) || Date.now());
+          active.durationMs = active.endedAt - active.startedAt;
+          active.bytes = Math.max(0, Number(d.active.bytes) || 0);
+          active.reason = 'interrupt';
+          active.avgBps = active.durationMs > 0 ? active.bytes / (active.durationMs / 1000) : 0;
+          if (active.durationMs >= 1000 || active.bytes > 0) h.runs.push(active);
+          h.events.push({
+            id: historyId(), t: active.endedAt, type: 'stop', reason: 'interrupt',
+            trigger: active.trigger, mode: active.mode, threads: active.threads,
+            bytes: active.bytes, durationMs: active.durationMs, label: active.source.label,
+            runId: active.id, url: active.source.url
+          });
+          h.finalized = true;
+        }
+      }
+      if (h.runs.length > HISTORY_MAX_RUNS) h.runs = h.runs.slice(h.runs.length - HISTORY_MAX_RUNS);
+      if (h.events.length > HISTORY_MAX_EVENTS) h.events = h.events.slice(h.events.length - HISTORY_MAX_EVENTS);
+      return h;
+    } catch (e) { return h; }
+  }
+
+  function saveHistory() {
+    var h = state.history;
+    if (!h) return;
+    if (h.runs.length > HISTORY_MAX_RUNS) h.runs = h.runs.slice(h.runs.length - HISTORY_MAX_RUNS);
+    if (h.events.length > HISTORY_MAX_EVENTS) h.events = h.events.slice(h.events.length - HISTORY_MAX_EVENTS);
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(h));
+    } catch (e) {
+      // 空间不足时再裁掉一半旧记录重试一次
+      try {
+        h.runs = h.runs.slice(Math.max(0, h.runs.length - 40));
+        h.events = h.events.slice(Math.max(0, h.events.length - 80));
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(h));
+      } catch (e2) {}
+    }
+    updateHistoryBadge();
+  }
+
+  function updateHistoryBadge() {
+    if (!el.historyCount) return;
+    var n = state.history ? state.history.runs.length : 0;
+    el.historyCount.textContent = n > 99 ? '99+' : String(n);
+    el.historyCount.title = '本机 ' + n + ' 次运行记录';
+  }
+
+  function historyPushEvent(type, data) {
+    var h = state.history;
+    if (!h) return;
+    var e = {
+      id: historyId(),
+      t: Number(data && data.t) || Date.now(),
+      type: type === 'stop' ? 'stop' : 'start',
+      reason: String((data && data.reason) || ''),
+      trigger: String((data && data.trigger) || 'manual'),
+      mode: (data && MODE_META[data.mode]) ? data.mode : state.mode,
+      threads: (data && Number(data.threads)) || state.threads,
+      bytes: Math.max(0, Number(data && data.bytes) || 0),
+      durationMs: Math.max(0, Number(data && data.durationMs) || 0),
+      label: String((data && data.label) || (state.current && state.current.label) || '未记录测速源').slice(0, 60),
+      runId: String((data && data.runId) || ''),
+      url: String((data && data.url) || (state.current && state.current.url) || '').slice(0, 300)
+    };
+    h.events.push(e);
+  }
+
+  function historyStart(trigger) {
+    var h = state.history;
+    if (!h) return;
+    var src = state.current || {};
+    var now = Date.now();
+    h.active = {
+      id: historyId(),
+      startedAt: now,
+      updatedAt: now,
+      bytes: 0,
+      requests: 0,
+      fails: 0,
+      mode: state.mode,
+      threads: state.threads,
+      limitBytes: state.limitBytes,
+      peakBps: 0,
+      avgBps: 0,
+      trigger: trigger === 'auto' ? 'auto' : 'manual',
+      reason: '',
+      writes: 0,
+      source: {
+        url: String(src.url || ''),
+        label: String(src.label || src.siteName || '未记录测速源').slice(0, 60)
+      }
+    };
+    historyPushEvent('start', {
+      t: now,
+      trigger: h.active.trigger,
+      mode: h.active.mode,
+      threads: h.active.threads,
+      label: h.active.source.label,
+      runId: h.active.id,
+      url: h.active.source.url
+    });
+    saveHistory();
+    if (state.historyOpen) renderHistory(true);
+  }
+
+  // 运行中每秒同步一次，每 5 秒写一次本机，关闭页面前强制写入
+  function historySync(force) {
+    var h = state.history;
+    if (!h || !h.active || !state.running) return;
+    var a = h.active;
+    a.updatedAt = Date.now();
+    a.bytes = Math.max(0, state.total);
+    a.requests = state.requests;
+    a.fails = state.fails;
+    a.peakBps = state.peakBps;
+    a.writes = (a.writes || 0) + 1;
+    if (force || a.writes % 5 === 0) saveHistory();
+    updateHistoryLive();
+  }
+
+  function historySuspend() {
+    var h = state.history;
+    if (!h || !h.active || !state.running) return;
+    var a = h.active;
+    a.updatedAt = Date.now();
+    a.bytes = Math.max(0, state.total);
+    a.requests = state.requests;
+    a.fails = state.fails;
+    a.interruptedAt = Date.now();
+    saveHistory();
+  }
+
+  function historyFinish(reason) {
+    var h = state.history;
+    if (!h || !h.active) return;
+    var a = h.active;
+    var now = Date.now();
+    a.endedAt = Math.max(now, a.startedAt);
+    a.durationMs = a.endedAt - a.startedAt;
+    a.bytes = Math.max(0, state.total);
+    a.requests = state.requests;
+    a.fails = state.fails;
+    a.peakBps = state.peakBps;
+    a.avgBps = a.durationMs > 0 ? a.bytes / (a.durationMs / 1000) : 0;
+    a.reason = reason || 'manual';
+    delete a.writes;
+    h.active = null;
+    if (a.durationMs >= 1000 || a.bytes > 0) h.runs.push(a);
+    historyPushEvent('stop', {
+      t: a.endedAt,
+      reason: a.reason,
+      trigger: a.trigger,
+      mode: a.mode,
+      threads: a.threads,
+      bytes: a.bytes,
+      durationMs: a.durationMs,
+      label: a.source.label,
+      runId: a.id,
+      url: a.source.url
+    });
+    saveHistory();
+    if (state.historyOpen) renderHistory(true);
+  }
+
+  function bytesText(n) {
+    var f = formatBytes(n, 2);
+    return f.value + ' ' + f.unit;
+  }
+
+  function historyDayLabel(ts) {
+    var d = new Date(ts);
+    var now = new Date();
+    var same = function (a, b) {
+      return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    };
+    if (same(d, now)) return '今天';
+    var y = new Date(now.getTime() - 86400000);
+    if (same(d, y)) return '昨天';
+    return d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
+  }
+
+  function historyReasonMeta(reason) {
+    if (reason === 'limit') return { text: '达到目标', cls: ' is-limit' };
+    if (reason === 'idle') return { text: '计时结束', cls: ' is-stop' };
+    if (reason === 'error') return { text: '连接失败', cls: ' is-abort' };
+    if (reason === 'close' || reason === 'interrupt') return { text: '未正常结束', cls: ' is-abort' };
+    return { text: '手动停止', cls: '' };
+  }
+
+  function historyStatCard(label, value, unit, sub) {
+    return '<div class="hist-stat"><small>' + escapeHtml(label) + '</small>' +
+      '<b>' + value + (unit ? '<em>' + escapeHtml(unit) + '</em>' : '') + '</b>' +
+      (sub ? '<i>' + escapeHtml(sub) + '</i>' : '') + '</div>';
+  }
+
+  function historyRunHtml(run, active) {
+    var src = run.source || {};
+    var label = src.label || hostOf(src.url) || '未记录测速源';
+    var modeName = MODE_META[run.mode] ? MODE_META[run.mode].name : '未知方式';
+    var bytes = active ? state.total : run.bytes;
+    var dur = active ? Date.now() - run.startedAt : run.durationMs;
+    var avg = active
+      ? (dur > 0 ? bytes / (dur / 1000) : 0)
+      : (run.avgBps || (run.durationMs ? run.bytes / (run.durationMs / 1000) : 0));
+    var peak = active ? state.peakBps : (run.peakBps || 0);
+    var requests = active ? state.requests : run.requests;
+    var fails = active ? state.fails : run.fails;
+    var pf = formatBytes(peak, 2);
+
+    var tag = active
+      ? '<span class="hist-tag is-running">进行中</span>'
+      : '<span class="hist-tag' + historyReasonMeta(run.reason).cls + '">' + historyReasonMeta(run.reason).text + '</span>';
+    tag += '<span class="hist-tag">' + escapeHtml(modeName) + '</span>';
+    tag += '<span class="hist-tag">' + run.threads + ' 线程</span>';
+    if (run.trigger === 'auto') tag += '<span class="hist-tag">页面自动</span>';
+
+    var line1 = escapeHtml(modeName) + ' · ' + run.threads + ' 线程 · 用时 ' +
+      (active ? '<span data-live="duration">' + formatClock(dur) + '</span>' : formatClock(dur));
+    var reqText = '请求 ' + requests + ' · 失败 ' + fails;
+    var line2 = (active ? '<span data-live="requests">' + reqText + '</span>' : reqText) +
+      ' · 峰值 ' + pf.value + ' ' + pf.unit + '/s' +
+      (run.limitBytes ? ' · 目标 ' + escapeHtml(formatLimitText(run.limitBytes)) : '');
+    var period = formatWallClock(run.startedAt) +
+      (active ? ' → 进行中' : ' → ' + formatWallClock(run.endedAt || run.startedAt));
+    var urlLine = period + (src.url ? ' · ' + escapeHtml(hostOf(src.url) || src.url) : '');
+    var value = '<b' + (active ? ' data-live="bytes"' : '') + '>' + bytesText(bytes) + '</b>' +
+      '<small>' + (active ? '实时累计 · ' : '') + '平均 ' + formatSpeed(avg) + '</small>';
+
+    return '<div class="hist-item hist-traffic">' +
+      '<div class="hist-rail"><span class="hist-time">' + formatWallClock(run.startedAt) + '</span><span class="hist-dot is-blank" aria-hidden="true"></span></div>' +
+      '<div class="hist-card">' +
+        '<div class="hist-card-top"><div class="hist-title"><span class="hist-name">' + escapeHtml(label) + '</span>' + tag + '</div><div class="hist-value">' + value + '</div></div>' +
+        '<div class="hist-meta">' + line1 + '</div>' +
+        '<div class="hist-meta">' + line2 + '</div>' +
+        '<div class="hist-url" title="' + escapeHtml(urlLine) + '">' + urlLine + '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function historyEventHtml(e) {
+    var start = e.type === 'start';
+    var modeName = MODE_META[e.mode] ? MODE_META[e.mode].name : '未知方式';
+    var reason = historyReasonMeta(e.reason);
+    var dot = start ? 'is-start' : (e.reason === 'limit' ? 'is-limit' : ((e.reason === 'close' || e.reason === 'interrupt') ? 'is-abort' : 'is-stop'));
+    var title = start ? '开始运行' : '停止运行';
+    var tag = start
+      ? '<span class="hist-tag is-running">' + (e.trigger === 'auto' ? '页面自动' : '手动开始') + '</span>'
+      : '<span class="hist-tag' + reason.cls + '">' + (e.reason === 'close' ? '页面关闭' : reason.text) + '</span>';
+    tag += '<span class="hist-tag">' + escapeHtml(modeName) + '</span>';
+    tag += '<span class="hist-tag">' + e.threads + ' 线程</span>';
+    var line1 = escapeHtml(modeName) + ' · ' + e.threads + ' 线程 · ' +
+      (start ? '触发 ' + (e.trigger === 'auto' ? '打开页面自动运行' : '手动点击') : '用时 ' + formatClock(e.durationMs));
+    var line2 = start
+      ? '测速源 ' + escapeHtml(e.label || '未记录测速源')
+      : '消耗 ' + bytesText(e.bytes) + ' · 开始计时后累计 ' + formatClock(e.durationMs);
+    var value = start
+      ? '<b>—</b><small>开始计时</small>'
+      : '<b>' + bytesText(e.bytes) + '</b><small>用时 ' + formatClock(e.durationMs) + '</small>';
+    var urlLine = escapeHtml(e.label || '未记录测速源') + (e.url ? ' · ' + escapeHtml(hostOf(e.url) || e.url) : '');
+
+    return '<div class="hist-item hist-event">' +
+      '<div class="hist-rail"><span class="hist-time">' + formatWallClock(e.t) + '</span><span class="hist-dot ' + dot + '" aria-hidden="true"></span></div>' +
+      '<div class="hist-card">' +
+        '<div class="hist-card-top"><div class="hist-title"><span class="hist-name">' + title + '</span>' + tag + '</div><div class="hist-value">' + value + '</div></div>' +
+        '<div class="hist-meta">' + line1 + '</div>' +
+        '<div class="hist-meta">' + line2 + '</div>' +
+        '<div class="hist-url" title="' + escapeHtml(urlLine) + '">' + urlLine + '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function historyEmptyHtml(filter) {
+    var title = '还没有历史记录';
+    var text = '开始一次运行后，流量汇总、启停事件与详细参数会自动记录在本机，无需登录或上传。';
+    if (filter === 'traffic') { title = '还没有流量记录'; text = '每次运行结束会记录消耗流量、时长、平均与峰值速度、请求及失败数。'; }
+    if (filter === 'events') { title = '还没有启停记录'; text = '运行开始、停止或页面关闭中断都会记一条，并标注方式与线程数。'; }
+    return '<div class="hist-empty"><span class="hist-empty-icon" aria-hidden="true">⇅</span><b>' + title + '</b>' + text + '</div>';
+  }
+
+  function renderHistoryStats() {
+    if (!el.historyStats) return;
+    var h = state.history || emptyHistory();
+    var totalBytes = 0, totalMs = 0, peak = 0, requests = 0, fails = 0, starts = 0, stops = 0;
+    for (var i = 0; i < h.runs.length; i++) {
+      var r = h.runs[i];
+      totalBytes += r.bytes;
+      totalMs += r.durationMs;
+      requests += r.requests;
+      fails += r.fails;
+      if (r.peakBps > peak) peak = r.peakBps;
+    }
+    if (h.active) {
+      totalBytes += state.running ? state.total : h.active.bytes;
+      totalMs += Math.max(0, Date.now() - h.active.startedAt);
+      requests += state.requests;
+      fails += state.fails;
+      if (state.peakBps > peak) peak = state.peakBps;
+    }
+    for (var j = 0; j < h.events.length; j++) {
+      if (h.events[j].type === 'start') starts++;
+      else stops++;
+    }
+    var count = h.runs.length + (h.active ? 1 : 0);
+    var avg = totalMs > 0 ? totalBytes / (totalMs / 1000) : 0;
+    var bf = formatBytes(totalBytes, 2);
+    var pf = formatBytes(peak, 2);
+
+    el.historyStats.innerHTML =
+      historyStatCard('累计流量', bf.value, bf.unit, '平均 ' + formatSpeed(avg)) +
+      historyStatCard('运行次数', String(count), '次', (h.active ? '含进行中 1 次 · ' : '') + '已完成 ' + h.runs.length + ' 次') +
+      historyStatCard('累计时长', formatClock(totalMs), '', count ? '平均每次 ' + formatClock(totalMs / count) : '暂无运行数据') +
+      historyStatCard('峰值速度', pf.value, pf.unit + '/s', '单次最高瞬时速率') +
+      historyStatCard('请求总数', String(requests), '次', '失败 ' + fails + ' 次') +
+      historyStatCard('启停事件', String(h.events.length), '条', '开始 ' + starts + ' · 停止 ' + stops);
+  }
+  // 一次运行在「全部」里只保留「开始 / 结束」两条：结束记录承担该次运行的流量数据
+  function historyStopEventFor(run, events) {
+    for (var i = 0; i < events.length; i++) {
+      var e = events[i];
+      if (e.type !== 'stop') continue;
+      if (e.runId) {
+        if (e.runId === run.id) return e;
+        continue;
+      }
+      // 旧记录没有 runId：按结束时间、模式与流量配对
+      if (Math.abs(e.t - (run.endedAt || run.startedAt)) <= 3000 &&
+        e.mode === run.mode &&
+        Math.abs(e.bytes - run.bytes) < 1024) return e;
+    }
+    return null;
+  }
+
+  function historyPairedRunCount(h) {
+    var n = 0;
+    for (var i = 0; i < h.runs.length; i++) {
+      if (historyStopEventFor(h.runs[i], h.events)) n++;
+    }
+    return n;
+  }
+
+  function renderHistoryTabs() {
+    if (!el.historyTabs) return;
+    var h = state.history || emptyHistory();
+    var paired = historyPairedRunCount(h);
+    var counts = {
+      all: h.events.length + h.runs.length - paired + (h.active ? 1 : 0),
+      traffic: h.runs.length + (h.active ? 1 : 0),
+      events: h.events.length
+    };
+    var tabs = el.historyTabs.querySelectorAll('[data-hist-filter]');
+    for (var i = 0; i < tabs.length; i++) {
+      var f = tabs[i].getAttribute('data-hist-filter');
+      var on = f === state.historyFilter;
+      tabs[i].classList.toggle('active', on);
+      tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
+      var label = f === 'all' ? '全部' : (f === 'traffic' ? '流量' : '启停');
+      tabs[i].textContent = label + ' ' + counts[f];
+    }
+  }
+
+  function renderHistory(keepScroll) {
+    if (!el.historyBody) return;
+    var h = state.history || emptyHistory();
+    var filter = state.historyFilter || 'all';
+    var rows = [];
+    var skipRuns = {};
+    if (filter === 'all') {
+      for (var p = 0; p < h.runs.length; p++) {
+        if (historyStopEventFor(h.runs[p], h.events)) skipRuns[h.runs[p].id] = true;
+      }
+    }
+    if (filter !== 'events') {
+      for (var i = 0; i < h.runs.length; i++) {
+        if (skipRuns[h.runs[i].id]) continue;
+        rows.push({ t: h.runs[i].endedAt || h.runs[i].startedAt, ord: 1, kind: 'run', run: h.runs[i] });
+      }
+      if (h.active) rows.push({ t: h.active.startedAt, ord: 1, kind: 'active', run: h.active });
+    }
+    if (filter !== 'traffic') {
+      for (var j = 0; j < h.events.length; j++) {
+        var ev = h.events[j];
+        var et = ev.t, ord = 0;
+        // 「全部」里按运行归组：一次运行先显示开始、再显示结束，整体仍按启动时间倒序
+        if (filter === 'all') {
+          if (ev.type === 'stop') {
+            var owner = null;
+            for (var q = 0; q < h.runs.length; q++) {
+              if (historyStopEventFor(h.runs[q], h.events) === ev) { owner = h.runs[q]; break; }
+            }
+            if (owner) { et = owner.startedAt; ord = 1; }
+          } else if (ev.type === 'start') {
+            for (var r = 0; r < h.runs.length; r++) {
+              if (ev.runId && h.runs[r].id === ev.runId) { et = h.runs[r].startedAt; break; }
+            }
+            if (h.active && ev.runId && h.active.id === ev.runId) et = h.active.startedAt;
+          }
+        }
+        rows.push({ t: et, ord: ord, kind: 'event', event: ev });
+      }
+    }
+    rows.sort(function (a, b) { return (b.t - a.t) || ((a.ord || 0) - (b.ord || 0)); });
+
+    var html = '', lastDay = '';
+    for (var k = 0; k < rows.length; k++) {
+      var day = historyDayLabel(rows[k].t);
+      if (day !== lastDay) {
+        html += '<div class="hist-day"><span>' + escapeHtml(day) + '</span></div>';
+        lastDay = day;
+      }
+      html += rows[k].kind === 'event' ? historyEventHtml(rows[k].event) : historyRunHtml(rows[k].run, rows[k].kind === 'active');
+    }
+    if (!rows.length) html = historyEmptyHtml(filter);
+
+    var prevTop = keepScroll ? el.historyBody.scrollTop : 0;
+    el.historyBody.innerHTML = html;
+    el.historyBody.scrollTop = prevTop;
+
+    renderHistoryStats();
+    renderHistoryTabs();
+    var has = h.runs.length + h.events.length > 0 || !!h.active;
+    el.historyClear.disabled = !has;
+    var foot = document.getElementById('historyFootNote');
+    if (foot) {
+      var starts = 0;
+      for (var s = 0; s < h.events.length; s++) {
+        if (h.events[s].type === 'start') starts++;
+      }
+      if (!starts && (h.runs.length || h.active)) starts = h.runs.length + (h.active ? 1 : 0);
+      foot.textContent = '本机 ' + starts + ' 次运行';
+    }
+  }
+
+  function updateHistoryLive() {
+    var h = state.history;
+    if (!h || !h.active || !state.historyOpen) return;
+    var act = h.active;
+    var dur = el.historyBody.querySelector('[data-live="duration"]');
+    if (dur) dur.textContent = formatClock(Date.now() - act.startedAt);
+    var req = el.historyBody.querySelector('[data-live="requests"]');
+    if (req) req.textContent = '请求 ' + state.requests + ' · 失败 ' + state.fails;
+    var bytes = el.historyBody.querySelector('[data-live="bytes"]');
+    if (bytes) bytes.textContent = bytesText(state.total);
+    renderHistoryStats();
+  }
+
+  function resetHistoryClearButton() {
+    if (!el.historyClear) return;
+    el.historyClear.textContent = '清空记录';
+    el.historyClear.classList.remove('is-danger');
+  }
+
+  function clearHistory() {
+    var h = state.history;
+    if (!h) return;
+    if (!h.runs.length && !h.events.length) { toast('暂无可清空的记录'); return; }
+    var now = Date.now();
+    if (!state.historyClearAt || now - state.historyClearAt > 3000) {
+      state.historyClearAt = now;
+      el.historyClear.textContent = '确认清空？';
+      el.historyClear.classList.add('is-danger');
+      toast('再次点击确认清空本机记录');
+      setTimeout(function () {
+        if (state.historyClearAt && Date.now() - state.historyClearAt >= 3000) {
+          state.historyClearAt = 0;
+          resetHistoryClearButton();
+        }
+      }, 3000);
+      return;
+    }
+    state.historyClearAt = 0;
+    h.runs = [];
+    h.events = [];
+    saveHistory();
+    resetHistoryClearButton();
+    renderHistory();
+    toast('本机历史记录已清空');
+  }
+
+  function openHistory() {
+    if (state.historyOpen) return;
+    state.historyOpen = true;
+    state.historyFilter = 'all';
+    state.historyClearAt = 0;
+    resetHistoryClearButton();
+    renderHistory();
+    el.historyOverlay.hidden = false;
+    document.body.classList.add('hist-open');
+    try { el.historyModal.focus(); } catch (e) {}
+  }
+
+  function closeHistory() {
+    if (!state.historyOpen) return;
+    state.historyOpen = false;
+    el.historyOverlay.hidden = true;
+    document.body.classList.remove('hist-open');
+    state.historyClearAt = 0;
+    resetHistoryClearButton();
+    try { el.settingsBtn.focus(); } catch (e) {}
+  }
+
+  /* ---------- 自定义资源列表 ---------- */
+  function hostOf(url) {
+    try { return new URL(url).host; } catch (e) { return ''; }
+  }
+
+  function loadCustomSources() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]');
+      if (!Array.isArray(arr)) return [];
+      var out = [];
+      for (var i = 0; i < arr.length && out.length < 60; i++) {
+        var it = arr[i];
+        if (!it || typeof it.url !== 'string' || !/^https?:\/\//i.test(it.url)) continue;
+        out.push({ url: it.url, label: String(it.label || hostOf(it.url) || '自定义资源').slice(0, 40) });
+      }
+      return out;
+    } catch (e) { return []; }
+  }
+
+  function saveCustomSources() {
+    try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(state.customSources)); } catch (e) {}
+  }
+
+  function renderCustomList() {
+    if (!el.customList) return;
+    var items = state.customSources;
+    el.customCount.textContent = items.length ? items.length + ' 条' : '空';
+    if (!items.length) {
+      el.customList.innerHTML = '<div class="custom-empty">还没有自定义资源<br>在下面粘贴直链即可加入</div>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      html += '<div class="custom-item" data-i="' + i + '">';
+      if (state.customEdit === i) {
+        html += '<input class="custom-input" id="customEditInput" type="text" maxlength="40" value="' + escapeHtml(it.label) + '" aria-label="自定义名称">' +
+                '<button class="custom-mini" data-save="' + i + '" type="button">保存</button>';
+      } else {
+        html += '<button class="custom-apply" data-apply="' + i + '" type="button"><b>' + escapeHtml(it.label) + '</b><small>' + escapeHtml(hostOf(it.url)) + '</small></button>' +
+                '<button class="custom-mini" data-rename="' + i + '" type="button">改名</button>';
+      }
+      html += '<button class="custom-mini is-del" data-del="' + i + '" type="button">删除</button></div>';
+    }
+    el.customList.innerHTML = html;
+    if (state.customEdit > -1) {
+      var input = document.getElementById('customEditInput');
+      if (input) { input.focus(); input.select(); }
+    }
+  }
+
+  function openCustomPopover() {
+    if (state.settingsOpen) closeSettings();
+    if (state.popoverOpen) closePopover();
+    state.customOpen = true;
+    state.customEdit = -1;
+    el.customPopover.hidden = false;
+    el.customListBtn.setAttribute('aria-expanded', 'true');
+    var seed = el.customUrl.value.trim();
+    if (!el.customLink.value && /^https?:\/\//i.test(seed)) el.customLink.value = seed;
+    renderCustomList();
+  }
+
+  function closeCustomPopover() {
+    state.customOpen = false;
+    state.customEdit = -1;
+    el.customPopover.hidden = true;
+    el.customListBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function applyCustomSource(i) {
+    var it = state.customSources[i];
+    if (!it) return;
+    el.customUrl.value = it.url;
+    selectSource({ url: it.url, label: it.label, site: '自定义', siteName: '自定义' });
+    closeCustomPopover();
+    toast('已应用「' + it.label + '」，可直接点开始');
+  }
+
+  function addCustomSource() {
+    var url = el.customLink.value.trim();
+    if (!/^https?:\/\//i.test(url)) { toast('请输入 http(s) 开头的资源直链'); return; }
+    if (url.indexOf('http://') === 0) { toast('http 链接在 https 页面无法请求，请换 https'); return; }
+    var label = el.customName.value.trim().slice(0, 40) || hostOf(url) || '自定义资源';
+    var found = -1;
+    for (var i = 0; i < state.customSources.length; i++) {
+      if (state.customSources[i].url === url) { found = i; break; }
+    }
+    if (found > -1) {
+      state.customSources[found].label = label;
+    } else {
+      if (state.customSources.length >= 60) { toast('自定义资源最多 60 条'); return; }
+      state.customSources.push({ url: url, label: label });
+    }
+    saveCustomSources();
+    el.customLink.value = '';
+    el.customName.value = '';
+    state.customEdit = -1;
+    renderCustomList();
+    toast(found > -1 ? '已更新已有的自定义资源' : '已加入自定义资源');
+  }
+
+  function commitCustomName(i, value) {
+    var it = state.customSources[i];
+    if (!it) return;
+    it.label = String(value || '').trim().slice(0, 40) || hostOf(it.url) || '自定义资源';
+    state.customEdit = -1;
+    saveCustomSources();
+    renderCustomList();
+    if (state.current && state.current.url === it.url) {
+      state.current.label = it.label;
+      updateSourceUI();
+      saveSettings();
+    }
+    toast('名称已保存');
+  }
+
+  function removeCustomSource(i) {
+    var it = state.customSources[i];
+    if (!it) return;
+    state.customSources.splice(i, 1);
+    state.customEdit = -1;
+    // 删掉的正是当前使用的源时，回退到内置默认源，避免界面残留已删条目
+    if (state.current && state.current.url === it.url) {
+      state.current = CURATED[0];
+      srcSize = 0;
+      rangeOK = true;
+      stallStreak = 0;
+      updateSourceUI();
+    }
+    saveCustomSources();
+    renderCustomList();
+    saveSettings();
+    toast('已删除「' + it.label + '」');
+  }
+
+  /* ---------- 设置面板 ---------- */
+  function openSettings() {
+    if (state.customOpen) closeCustomPopover();
+    if (state.popoverOpen) closePopover();
+    state.settingsOpen = true;
+    el.settingsPopover.hidden = false;
+    el.settingsBtn.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeSettings() {
+    state.settingsOpen = false;
+    el.settingsPopover.hidden = true;
+    el.settingsBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function kindCount() {
+    var seen = {};
+    var n = 0;
+    for (var i = 0; i < ALL.length; i++) {
+      if (!seen[ALL[i].kind]) { seen[ALL[i].kind] = true; n++; }
+    }
+    return n;
+  }
+
+  function updateSourceUI() {
+    var item = state.current;
+    el.sourceName.textContent = item.label || '自定义链接';
+    el.corsTag.hidden = !item.url || !isCors(item.url);
+    if (item.idle) {
+      el.sourceUrl.textContent = '不请求资源，点击运行保持屏幕常亮并防烧屏';
+      el.customUrl.value = '';
+      document.getElementById('openCurrent').removeAttribute('href');
+      document.getElementById('openCurrent').setAttribute('aria-disabled', 'true');
+    } else {
+      el.sourceUrl.textContent = item.url;
+      el.customUrl.value = item.site === '自定义' ? item.url : '';
+      document.getElementById('openCurrent').setAttribute('href', item.url);
+      document.getElementById('openCurrent').removeAttribute('aria-disabled');
+    }
+    document.getElementById('copyCurrent').setAttribute('data-url', item.url);
+    document.getElementById('sourceCount').textContent = '共 ' + ALL.length + ' 条 · ' + kindCount() + ' 类';
+    updateSettingsRows();
+  }
+
+  // 空转只保留亮屏计时，下载线程与目标流量在这里不适用
+  function updateSettingsRows() {
+    var idle = !!(state.current && state.current.idle);
+    el.threadBox.hidden = idle;
+    el.limitBox.hidden = idle;
+    el.idleBox.hidden = !idle;
+    // 空转不按流量停，切到空转时清掉残留的目标流量，避免指标区仍显示旧目标
+    if (idle) {
+      if (state.limitBytes) {
+        state.limitBytes = 0;
+        if (!state.running) updateMetrics();
+      }
+    } else {
+      updateLimit();
+    }
+  }
+
+  function idleOptionHtml() {
+    var selected = state.current && state.current.idle ? ' is-selected' : '';
+    return '<button type="button" class="option-item' + selected + '" role="option" data-idle="1">' +
+      '<span class="option-copy">' +
+        '<span class="option-label">' + escapeHtml(IDLE_SOURCE.label) + '</span>' +
+        '<span class="option-url">不请求资源，点击运行保持屏幕常亮并防烧屏</span>' +
+      '</span>' +
+      '<span class="option-site">空转</span>' +
+    '</button>';
+  }
+
+  function renderSourceOptions(query) {
+    var q = (query || '').toLowerCase();
+    var html = '';
+    if (!q || '无链接空转不消耗流量防烧屏黑屏'.indexOf(q) !== -1 || q.indexOf('空转') !== -1) {
+      html += '<div class="option-group-title">不消耗流量<span>1 条</span></div>' + idleOptionHtml();
+    }
+    var recommended = CURATED.slice();
+    var seen = {};
+    for (var ri = 0; ri < recommended.length; ri++) seen[recommended[ri].url] = true;
+    for (var i = 0; i < ALL.length; i++) {
+      if (isRecommended(ALL[i].url) && !seen[ALL[i].url]) {
+        seen[ALL[i].url] = true;
+        recommended.push(ALL[i]);
+      }
+    }
+    if (!q && recommended.length) {
+      html += '<div class="option-group-title">推荐资源<span>' + recommended.length + ' 条</span></div>';
+      for (var r = 0; r < recommended.length; r++) html += sourceOptionHtml(recommended[r]);
+    }
+    for (var ko = 0; ko < KIND_ORDER.length; ko++) {
+      var kind = KIND_ORDER[ko];
+      var group = [];
+      for (var j = 0; j < ALL.length; j++) {
+        if (ALL[j].kind !== kind) continue;
+        if (q && (ALL[j].label + ' ' + ALL[j].url + ' ' + ALL[j].siteName + ' ' + ALL[j].kindLabel).toLowerCase().indexOf(q) === -1) continue;
+        group.push(ALL[j]);
+      }
+      if (!group.length) continue;
+      html += '<div class="option-group-title">' + escapeHtml(group[0].kindLabel) + '<span>' + group.length + ' 条</span></div>';
+      for (var g = 0; g < group.length; g++) html += sourceOptionHtml(group[g]);
+    }
+    if (!html) html = '<div class="options-empty">没有匹配的测速源</div>';
+    el.sourceOptions.innerHTML = html;
+  }
+
+  function sourceOptionHtml(item) {
+    // 内置源统一按最新 DATA 名称渲染（兼容本机缓存的旧名称）；自定义源不在映射中，保持原样
+    if (URL_LABEL[item.url]) item = Object.assign({}, item, { label: URL_LABEL[item.url] });
+    var selected = state.current && state.current.url === item.url ? ' is-selected' : '';
+    return '<button type="button" class="option-item' + selected + '" role="option" data-url="' + escapeHtml(item.url) + '" data-label="' + escapeHtml(item.label) + '" data-site="' + escapeHtml(item.site) + '">' +
+      '<span class="option-copy">' +
+        '<span class="option-label">' + escapeHtml(item.label) + '</span>' +
+        '<span class="option-url">' + escapeHtml(item.url) + '</span>' +
+      '</span>' +
+      (isCors(item.url) ? '<span class="option-badge">CORS</span>' : '') +
+      '<span class="option-site">' + escapeHtml(item.site) + '</span>' +
+    '</button>';
+  }
+
+  function selectSource(item, silent) {
+    if (state.running) stopTest();
+    state.current = item;
+    srcSize = 0;
+    rangeOK = true;
+    stallStreak = 0;
+    updateSourceUI();
+    saveSettings();
+    closePopover();
+    renderSourceOptions(el.sourceSearch.value);
+    if (!silent) toast('已切换测速源');
+  }
+
+  function openPopover() {
+    state.popoverOpen = true;
+    el.sourcePopover.hidden = false;
+    el.sourceTrigger.setAttribute('aria-expanded', 'true');
+    el.sourceSearch.value = '';
+    renderSourceOptions('');
+    setTimeout(function () { el.sourceSearch.focus(); }, 30);
+  }
+
+  function closePopover() {
+    state.popoverOpen = false;
+    el.sourcePopover.hidden = true;
+    el.sourceTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  function setThreads(v) {
+    var n = Math.max(1, Math.min(32, Math.round(Number(v) || 1)));
+    var prev = state.threads;
+    state.threads = n;
+    el.threadRange.value = n;
+    el.threadValue.textContent = n;
+    el.threadValueText.textContent = n;
+    // 运行中改线程数要立刻生效：加线程马上补，减线程等现有请求自然结束（restartLater 里有上限判断）
+    if (state.running && !state.idle && n > prev) {
+      for (var i = aliveWorkers; i < n; i++) startWorker();
+    }
+    saveSettings();
+  }
+
+  function updateLimit() {
+    var unit = UNIT_BYTES[el.limitUnit.value] ? el.limitUnit.value : 'MB';
+    state.limitUnit = unit;
+    var v = limitValueOf();
+    state.limitBytes = v > 0 ? Math.round(v * UNIT_BYTES[unit]) : 0;
+    saveSettings();
+    // 改目标流量后立刻切换「时间 / 剩余时间」标签，不必等到下一次计时刷新
+    if (!state.running) updateMetrics();
+  }
+
+  // 目标流量在「输入完成」时校验：运行中把目标改到低于已用量，应立刻停下，
+  // 而不是继续显示运行中、一个字节都不再累计
+  function enforceLimitTarget() {
+    if (state.running && state.limitBytes && state.total >= state.limitBytes) {
+      stopTest(true);
+    }
+  }
+
+  function sleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  var XHR_REQUEST_CAP = 16 * 1024 * 1024;
+  // 单次请求上限按线程数分摊：32 线程各留一个 16MB ArrayBuffer 足以让移动端进程崩掉
+  var XHR_TOTAL_BUFFER = 64 * 1024 * 1024;
+  function xhrRequestCap() {
+    var cap = Math.max(2 * 1024 * 1024, Math.min(XHR_REQUEST_CAP, Math.floor(XHR_TOTAL_BUFFER / Math.max(1, state.threads))));
+    if (state.limitBytes) {
+      // 进度事件粒度是几十 KB，按剩余额度均分给线程才能让总量停在目标附近
+      var share = Math.ceil((state.limitBytes - state.total) / Math.max(1, state.threads));
+      cap = Math.min(cap, Math.max(1, share));
+    }
+    return cap;
+  }
+  // 断流守护：流式读取以前只依赖 reader.read() 返回，连接没关又不再发数据时
+  // 这个 Promise 永远 pending，这条线程就永久卡死，页面还显示「运行中」。
+  var STALL_MS = 6000;        // 没有 chunk 间隔样本时的默认断流判定
+  var STALL_MIN_MS = 3000;    // 高速网络下最快判定：连续无数据这么久即重连
+  var STALL_MAX_MS = 7000;    // 慢网络下放宽上限，避免把正常的大块间隔误判为断流
+  var TTFB_MS = 8000;         // 发出请求后这么久拿不到响应头 -> 判定连接卡死
+  var GLOBAL_STALL_MS = 6000; // 全部线程合计这么久没有任何字节 -> 批量掐断重连
+  var CHUNK_BYTES = 16 * 1024 * 1024; // 已知文件大小时每条流单次只取 16MB 分片
+  var srcSize = 0;            // 当前源的文件大小（从 Content-Length 学到，用于分片）
+  var rangeOK = true;         // 源是否支持 Range
+  var aliveWorkers = 0;       // 在途流式请求数，掉到 0 就整体重启
+  var lastByteAt = 0;         // 最近一次收到数据的时刻
+  var stallStreak = 0;        // 连续断流次数，用于提示
+  var fullCtrls = [];         // 正在整包下载的请求，学到文件大小后立刻掐掉改成分片
+  var activeCtrls = [];       // 所有在途流式请求的控制器（含分片），用于全局批量掐断
+  function resetFlowGuards() {
+    // srcSize / rangeOK 与具体链接绑定，换源时由 selectSource 重置，这里保留即可
+    aliveWorkers = 0;
+    lastByteAt = Date.now();
+    stallStreak = 0;
+    fullCtrls = [];
+    activeCtrls = [];
+  }
+  function abortFullDownloads() {
+    if (!fullCtrls.length) return;
+    var list = fullCtrls;
+    fullCtrls = [];
+    for (var i = 0; i < list.length; i++) { try { list[i].abort(); } catch (e) {} }
+  }
+  // 网络切换/全局停滞时，一次性掐断所有在途连接；各线程的 abort 回调会自行计数与重连
+  function abortAllStreamCtrls() {
+    if (!activeCtrls.length) return;
+    var list = activeCtrls;
+    activeCtrls = [];
+    for (var i = 0; i < list.length; i++) { try { list[i].abort(); } catch (e) {} }
+  }
+  // 网络恢复（Wi-Fi/蜂窝切换、VPN 重连）后旧连接多已失效，立即批量重连，不必等超时
+  if (window.addEventListener) {
+    window.addEventListener('online', function () {
+      if (!state.running || state.idle || state.mode !== 'stream') return;
+      lastByteAt = Date.now();
+      abortAllStreamCtrls();
+    });
+  }
+
+  function addBytes(n) {
+    if (!n || !state.running) return;
+    if (state.limitBytes) {
+      var remain = state.limitBytes - state.total;
+      if (remain <= 0) return;
+      if (n > remain) n = remain;
+    }
+    state.total += n;
+    state.idleFails = 0;
+    lastByteAt = Date.now();
+    stallStreak = 0;
+    if (state.limitBytes && state.total >= state.limitBytes) stopTest(true);
+  }
+
+  function addCacheBuster(url) {
+    var sep = url.indexOf('?') === -1 ? '?' : '&';
+    return url + sep + '_tc=' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function startWorker() {
+    if (!state.running) return;
+    if (state.mode === 'xhr') xhrWorker();
+    else streamWorker();
+  }
+
+  // HEAD 探一次文件大小：拿到后立刻切分片，不用每条线程先整包下一遍
+  function probeSourceSize(url) {
+    if (!window.fetch) return;
+    fetch(url, { method: 'HEAD', mode: 'cors', cache: 'no-store' }).then(function (r) {
+      if (!state.running || !r.ok) return;
+      var len = Number(r.headers.get('content-length') || 0);
+      if (len > 0 && !srcSize) {
+        srcSize = len;
+        if (rangeOK && srcSize > CHUNK_BYTES * 2) abortFullDownloads();
+      }
+    }).catch(function () {});
+  }
+
+  function streamWorker() {
+    if (!state.running) return;
+    var runId = state.runId;
+    var url = state.current.url;
+    var gctrl = state.controller;
+    var local = window.AbortController ? new AbortController() : null;
+    if (gctrl && gctrl.signal) {
+      if (gctrl.signal.aborted) return;
+      if (local) gctrl.signal.addEventListener('abort', function () { try { local.abort(); } catch (e) {} });
+    }
+    if (local) activeCtrls.push(local);
+
+    var closed = false;
+    var stallTimer = 0;
+    var lastChunkAt = 0;       // 本连接最近一次收到数据块的时刻
+    var chunkGapEma = 0;       // 数据块间隔的指数平滑值，用于自适应断流判定
+    aliveWorkers++;
+    state.requests++;
+
+    function clearStall() {
+      if (stallTimer) { clearTimeout(stallTimer); stallTimer = 0; }
+    }
+    // 高速时数据块密集，短暂停顿即可判定断流并快速重连；
+    // 慢网络下块间隔本身较大，按实测间隔放宽，避免误杀正常传输。
+    function dataStallMs() {
+      if (!chunkGapEma) return STALL_MS;
+      var ms = chunkGapEma * 6;
+      return Math.max(STALL_MIN_MS, Math.min(STALL_MAX_MS, ms));
+    }
+    function noteChunk() {
+      var now = Date.now();
+      if (lastChunkAt) {
+        var gap = now - lastChunkAt;
+        if (gap > 0 && gap < 60000) {
+          chunkGapEma = chunkGapEma ? chunkGapEma * 0.7 + gap * 0.3 : gap;
+        }
+      }
+      lastChunkAt = now;
+    }
+    // 每次收到数据都重置；超时就主动掐断这条流再起一条，而不是永远等着
+    function armStall(ms) {
+      clearStall();
+      stallTimer = setTimeout(function () {
+        if (closed || !state.running || state.runId !== runId) return;
+        // 统一走 close() 收尾：清计时、减在途计数，并把本控制器从
+        // fullCtrls / activeCtrls 移除，否则每次断流重连都会留下失效控制器。
+        close();
+        stallStreak++;
+        try { if (local) local.abort(); } catch (e) {}
+        if (stallStreak === 6) toast('测速源长时间没有数据，已自动重连；仍然无数据请换源');
+        restartLater();
+      }, ms);
+    }
+    function restartLater() {
+      if (!state.running) return;
+      setTimeout(function () {
+        // runId 变了说明已经切换到新一轮，旧线程不能再拉起新线程（否则线程会越叠越多）
+        if (state.running && state.runId === runId && aliveWorkers < state.threads) startWorker();
+      }, 120 + Math.round(Math.random() * 280));
+    }
+    function close() {
+      if (closed) { clearStall(); return false; }
+      closed = true;
+      clearStall();
+      // 只减本轮的在途计数，上一轮线程退出时不能把新一轮的计数减掉
+      if (state.runId === runId) aliveWorkers = Math.max(0, aliveWorkers - 1);
+      var fi = fullCtrls.indexOf(local);
+      if (fi >= 0) fullCtrls.splice(fi, 1);
+      var ai = activeCtrls.indexOf(local);
+      if (ai >= 0) activeCtrls.splice(ai, 1);
+      return true;
+    }
+
+    var opts = {
+      cache: 'no-store',
+      mode: 'cors',
+      referrerPolicy: 'no-referrer'
+    };
+    if (local) opts.signal = local.signal;
+    // 已知文件大小时改用 Range 分片：每次从随机位置只取 16MB，
+    // 避免 8 条线程反复整包下载同一个文件被判为异常流量
+    if (rangeOK && srcSize > CHUNK_BYTES * 2) {
+      var start = Math.floor(Math.random() * Math.max(1, srcSize - CHUNK_BYTES));
+      opts.headers = { Range: 'bytes=' + start + '-' + (start + CHUNK_BYTES - 1) };
+    } else if (local) {
+      fullCtrls.push(local);
+    }
+
+    armStall(TTFB_MS);
+
+    var res;
+    try {
+      res = fetch(url, opts);
+    } catch (e) {
+      if (close()) handleWorkerError(e, runId);
+      return;
+    }
+    res.then(function (response) {
+      if (!state.running || state.runId !== runId) { close(); return; }
+      if (response.status === 416) {
+        // 源不支持这个 Range：关掉分片，退回整包下载
+        rangeOK = false;
+        if (close()) restartLater();
+        return;
+      }
+      if (opts.headers && response.status === 200) {
+        // 服务端忽略了 Range：后续不再发分片头，避免无意义的重试
+        rangeOK = false;
+      }
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      if (!srcSize && !opts.headers) {
+        var len = Number(response.headers.get('content-length') || 0);
+        if (len > 0) {
+          srcSize = len;
+          // 已知大小：整包下载的请求（含自己）全部掐掉，立刻改走 16MB 分片
+          if (rangeOK && srcSize > CHUNK_BYTES * 2) {
+            abortFullDownloads();
+            close();
+            restartLater();
+            return;
+          }
+        }
+      }
+      if (!response.body || !response.body.getReader) throw new Error('响应不支持流式读取');
+      var reader = response.body.getReader();
+      // cancel() 返回 Promise，已 abort 的流上会 reject AbortError，try/catch 接不住
+      function cancelReader() {
+        try { reader.cancel().catch(function () {}); } catch (e) {}
+      }
+      armStall(dataStallMs());
+      function pump() {
+        return reader.read().then(function (result) {
+          if (!state.running || state.runId !== runId) {
+            cancelReader();
+            close();
+            return;
+          }
+          if (result.done) {
+            cancelReader();
+            if (close()) restartLater();
+            return;
+          }
+          if (result.value && result.value.byteLength) {
+            addBytes(result.value.byteLength);
+            if (!state.running) {
+              cancelReader();
+              close();
+              return;
+            }
+            noteChunk();
+            armStall(dataStallMs());
+            return pump();
+          }
+          return pump();
+        }, function (err) {
+          cancelReader();
+          if (close()) handleWorkerError(err, runId);
+        });
+      }
+      return pump();
+    }).catch(function (e) {
+      if (!close()) return;
+      // Range 相关失败（预检被拒等）不算源故障，关掉分片重试
+      if (opts.headers) { rangeOK = false; restartLater(); return; }
+      handleWorkerError(e, runId);
+    });
+  }
+
+  function xhrWorker() {
+    if (!state.running) return;
+    state.requests++;
+    var url = addCacheBuster(state.current.url);
+    var xhr = new XMLHttpRequest();
+    var requestCap = xhrRequestCap();
+    var lastLoaded = 0;
+    var finished = false;
+    state.xhrs.push(xhr);
+
+    function cleanup() {
+      var idx = state.xhrs.indexOf(xhr);
+      if (idx >= 0) state.xhrs.splice(idx, 1);
+    }
+
+    // 本次请求的字节在进度回调里直接计入，断连后续下个请求
+    function settle(restart) {
+      cleanup();
+      if (restart) {
+        if (state.running) startWorker();
+      }
+    }
+
+    function account(size) {
+      if (size <= lastLoaded) return;
+      addBytes(size - lastLoaded);
+      lastLoaded = size;
+    }
+
+    function fail(err) {
+      if (finished) return;
+      finished = true;
+      settle(false);
+      if (state.running) handleWorkerError(err || new Error('XHR 请求失败'));
+    }
+
+    xhr.open('GET', url, true);
+    xhr.responseType = 'arraybuffer';
+    xhr.timeout = 30000;
+    xhr.onprogress = function (e) {
+      if (finished || !state.running) return;
+      var loaded = e.loaded || 0;
+      if (loaded > lastLoaded) {
+        account(loaded);
+      }
+      if (loaded >= requestCap) {
+        try { xhr.abort(); } catch (err) {}
+      }
+    };
+    xhr.onload = function () {
+      if (finished) return;
+      finished = true;
+      if (!state.running) { settle(false); return; }
+      account(xhr.response ? xhr.response.byteLength : 0);
+      settle(true);
+    };
+    xhr.onerror = function () { fail(new Error('XHR 请求失败')); };
+    xhr.ontimeout = function () { fail(new Error('XHR 请求超时')); };
+    xhr.onabort = function () {
+      if (finished) return;
+      finished = true;
+      if (!state.running) { settle(false); return; }
+      settle(true);
+    };
+    try { xhr.send(); } catch (e) { fail(e); }
+  }
+
+  function handleWorkerError(e, runId) {
+    if (!state.running) return;
+    if (runId != null && runId !== state.runId) return;
+    if (e && e.name === 'AbortError') {
+      // 浏览器因网络切换、连接被重置而中断：以前直接 return，这条线程就永久退出
+      setTimeout(function () {
+        if (state.running && (runId == null || runId === state.runId) && aliveWorkers < state.threads) startWorker();
+      }, 300);
+      return;
+    }
+    if (navigator.onLine === false) {
+      // 断网/网络切换：不计源故障、不触发整体停止，等待恢复；online 事件会立即重连
+      setTimeout(function () {
+        if (state.running && (runId == null || runId === state.runId) && aliveWorkers < state.threads) startWorker();
+      }, 1000);
+      return;
+    }
+    state.fails++;
+    state.idleFails++;
+    if (!state.errorShown && state.idleFails >= Math.max(4, state.threads * 2)) {
+      state.errorShown = true;
+      toast('当前源跨域或连接失败，请切换下载方式或选择带 CORS 标记的源');
+      setStatus('测速源连接失败', 'error');
+      stopTest(false, true, 'error');
+      return;
+    }
+    sleep(650).then(function () {
+      if (state.running && (runId == null || runId === state.runId)) startWorker();
+    });
+  }
+
+  function setStatus(text, kind) {
+    el.statusText.textContent = text;
+    el.statusDot.className = 'status-dot' + (kind ? ' is-' + kind : '');
+  }
+
+  function updateMetrics() {
+    var elapsed = state.running ? Date.now() - state.startTime : (state.startTime ? state.lastTime - state.startTime : 0);
+    var avg = elapsed > 0 ? state.total / (elapsed / 1000) : 0;
+    if (state.running && !state.reducedMotion) {
+      state.metricTarget = { total: state.total, speed: state.speedBps, avg: avg };
+    } else {
+      state.metricTarget = null;
+      shownMetrics.total = state.total;
+      shownMetrics.speed = state.speedBps;
+      shownMetrics.avg = avg;
+    }
+    paintMetrics();
+
+    var sub;
+    if ((state.idle && state.running) || (state.current && state.current.idle)) sub = '无链接空转 · 不消耗流量';
+    else if (state.limitBytes) sub = '目标 ' + formatLimitText(state.limitBytes);
+    else if (state.running) sub = '持续下载中';
+    else if (state.total) sub = '测试已停止';
+    else sub = '等待开始';
+    el.totalSub.textContent = sub;
+
+    el.runtime.textContent = formatClock(elapsed);
+
+    // 设了目标流量时，「时间」改为到达目标的剩余用时倒计时；未设目标才显示已用时长
+    // 倒计时用的速率不是原始平均速度：满 10 秒改用最近 10 秒去除 2 高 2 低的均值，满 60 秒改用 60 秒窗口，满 5 分钟改用 300 秒窗口
+    var stable = state.limitBytes ? (state.tsRateBps || (state.running ? 0 : trimmedRateBps())) : 0;
+    var rate = stable > 0 ? stable : avg;
+    var timeSub;
+    if (state.idle) {
+      if (state.idleTargetMs && state.idleDeadline) {
+        el.timeLabel.textContent = '剩余时间';
+        el.timeValue.textContent = formatClock(Math.max(0, state.idleDeadline - Date.now()));
+        timeSub = '目标 ' + formatClock(state.idleTargetMs) + ' · ' + formatWallClock(state.idleDeadline) + ' 熄屏';
+      } else {
+        el.timeLabel.textContent = '时间';
+        el.timeValue.textContent = formatClock(elapsed);
+        timeSub = '无链接空转 · 保持页面在前台';
+      }
+    } else if (state.limitBytes) {
+      el.timeLabel.textContent = '剩余时间';
+      var remainBytes = Math.max(0, state.limitBytes - state.total);
+      if (state.total >= state.limitBytes) {
+        el.timeValue.textContent = formatClock(0);
+        timeSub = '已完成目标 · 已用 ' + formatClock(elapsed);
+      } else if (state.running && rate > 0) {
+        var remainMs = remainBytes / rate * 1000;
+        el.timeValue.textContent = formatClock(remainMs);
+        timeSub = '已用 ' + formatClock(elapsed) + ' · 预计 ' +
+          formatWallClock(Date.now() + remainMs) + ' 完成';
+      } else if (rate > 0) {
+        // 暂停或中断：仍按当前稳定速率给出剩余量，标注为停止时的估算
+        el.timeValue.textContent = formatClock(remainBytes / rate * 1000);
+        timeSub = '已用 ' + formatClock(elapsed) + ' · 停止时估算';
+      } else {
+        el.timeValue.textContent = '--:--:--';
+        timeSub = '待测速后估算';
+      }
+    } else {
+      el.timeLabel.textContent = '时间';
+      el.timeValue.textContent = formatClock(elapsed);
+      if (state.running) timeSub = state.idle ? '无链接空转 · 保持页面在前台' : '持续下载中';
+      else if (state.total) timeSub = '测试已停止';
+      else timeSub = '未设目标';
+    }
+    el.timeSub.textContent = timeSub;
+
+    if (el.rateNote) {
+      var win = state.limitBytes ? trimmedWindowSize() : 0;
+      if (state.idle) {
+        el.rateNote.innerHTML = '亮屏计时：到点自动关闭屏幕常亮，空转期间不产生流量';
+      } else if (!state.limitBytes) {
+        el.rateNote.innerHTML = '倒计时基准：未设目标流量，图表显示最近 60 秒每秒速率';
+      } else if (win) {
+        el.rateNote.innerHTML = '倒计时基准 <b>' + formatSpeed(stable) +
+          '</b> · 最近 ' + win + ' 秒去极值（去除最高 2、最低 2，保留 ' + (win - 4) + ' 个）';
+      } else {
+        el.rateNote.innerHTML = '倒计时基准：未满 10 秒，暂用平均速度 <b>' +
+          formatSpeed(avg) + '</b>';
+      }
+    }
+    el.requests.textContent = state.requests;
+    el.fails.textContent = state.fails;
+  }
+
+  // 防烧屏黑屏：覆盖纯黑，支持全屏 API（不支持的设备退化为页面内覆盖）
+  var burn = { active: false, scrollY: 0, timer: 0, htmlBg: '', bodyBg: '', fsByUs: false };
+  var blackoutEl = document.getElementById('blackout');
+  var blackoutHint = document.getElementById('blackoutHint');
+  burn.themeMetas = [].slice.call(document.querySelectorAll('meta[name="theme-color"]'));
+  burn.themeOrig = burn.themeMetas.map(function (m) { return m.getAttribute('content'); });
+
+  function requestBurnFullscreen() {
+    if (!state.burnIn || burn.active) return;
+    if (document.fullscreenElement) { burn.fsByUs = true; return; }
+    if (!document.documentElement.requestFullscreen) return;
+    burn.fsByUs = true;
+    try {
+      var p = document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      if (p && p.catch) p.catch(function () { burn.fsByUs = false; });
+    } catch (e) { burn.fsByUs = false; }
+  }
+
+  function exitBurnFullscreen() {
+    if (!burn.fsByUs) return;
+    burn.fsByUs = false;
+    if (document.fullscreenElement && document.exitFullscreen) {
+      try {
+        var p = document.exitFullscreen();
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) {}
+    }
+  }
+
+  function enterBlackout() {
+    if (burn.active) return;
+    burn.active = true;
+    burn.scrollY = window.scrollY || window.pageYOffset || 0;
+    burn.htmlBg = document.documentElement.style.background;
+    burn.bodyBg = document.body.style.background;
+    document.documentElement.style.background = '#000';
+    document.body.style.background = '#000';
+    for (var ti = 0; ti < burn.themeMetas.length; ti++) burn.themeMetas[ti].setAttribute('content', '#000');
+    document.body.style.position = 'fixed';
+    document.body.style.top = -burn.scrollY + 'px';
+    document.body.style.left = '0';
+    document.body.style.right = '0';
+    document.body.style.width = '100%';
+    document.body.style.overflow = 'hidden';
+    blackoutEl.hidden = false;
+    document.documentElement.classList.add('is-blackout');
+    if (state.idle && state.uiTimer) { clearInterval(state.uiTimer); state.uiTimer = null; }
+    try { blackoutEl.focus({ preventScroll: true }); } catch (e) {}
+    blackoutHint.hidden = false;
+    blackoutEl.classList.remove('is-idle');
+    clearTimeout(burn.timer);
+    burn.timer = setTimeout(function () { blackoutEl.classList.add('is-idle'); }, 900);
+  }
+
+  function exitBlackout() {
+    if (!burn.active) return;
+    burn.active = false;
+    clearTimeout(burn.timer);
+    blackoutEl.hidden = true;
+    document.documentElement.classList.remove('is-blackout');
+    if (state.idle && state.running && !state.uiTimer) {
+      state.uiTimer = setInterval(idleClock, state.idleTargetMs ? 1000 : 60000);
+      updateMetrics();
+    }
+    blackoutHint.hidden = true;
+    blackoutEl.classList.remove('is-idle');
+    burn.fsByUs = false;
+    if (document.fullscreenElement && document.exitFullscreen) {
+      try {
+        var p = document.exitFullscreen();
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) {}
+    }
+    document.body.style.position = '';
+    document.body.style.top = '';
+    document.body.style.left = '';
+    document.body.style.right = '';
+    document.body.style.width = '';
+    document.body.style.overflow = '';
+    document.documentElement.style.background = burn.htmlBg;
+    document.body.style.background = burn.bodyBg;
+    for (var tj = 0; tj < burn.themeMetas.length; tj++) burn.themeMetas[tj].setAttribute('content', burn.themeOrig[tj]);
+    window.scrollTo(0, burn.scrollY);
+    try { el.settingsBtn.focus({ preventScroll: true }); } catch (e) {}
+  }
+
+  var burnAutoTimer = 0;
+  function cancelAutoBurn() {
+    if (burnAutoTimer) { clearTimeout(burnAutoTimer); burnAutoTimer = 0; }
+  }
+  function scheduleAutoBurn() {
+    cancelAutoBurn();
+    if (!state.burnIn || !state.running) return;
+    burnAutoTimer = setTimeout(function () {
+      burnAutoTimer = 0;
+      if (state.burnIn && state.running && !burn.active) enterBlackout();
+    }, 5000);
+  }
+
+  document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement) burn.fsByUs = false; });
+  /* ---------- 屏幕常亮 ---------- */
+  var wakeSentinel = null;
+  var wakeRequesting = false;
+  var wakeNotified = false;
+
+  function wakeSupported() {
+    return !!(navigator.wakeLock && navigator.wakeLock.request);
+  }
+
+  // 防烧屏自动黑屏期间必须保持屏幕常亮，但这是派生状态，不能写回用户偏好，
+  // 否则关闭防烧屏后「屏幕常亮」会被悄悄打开并持久化到本机。
+  function wakeLockWanted() {
+    return !!(state.wakeLock || state.burnIn) && !state.wakeAutoReleased;
+  }
+
+  function updateWakeLockUI() {
+    el.optWakeLock.checked = wakeLockWanted();
+    el.optWakeLock.disabled = state.burnIn;
+    el.wakeRow.classList.toggle('is-disabled', state.burnIn);
+    el.wakeHint.textContent = state.wakeAutoReleased
+      ? '目标已达成，已解除屏幕常亮；再次开始测试会恢复'
+      : state.burnIn
+        ? (wakeSupported() ? '自动黑屏开启时强制常亮，不可关闭' : '当前浏览器不支持屏幕常亮')
+        : '开启后保持屏幕不自动熄灭';
+  }
+
+  function acquireWakeLock() {
+    if (state.wakeAutoReleased) return;
+    if (!wakeLockWanted() || document.visibilityState !== 'visible' || wakeSentinel || wakeRequesting) return;
+    if (!navigator.wakeLock || !navigator.wakeLock.request) {
+      if (!wakeNotified) { wakeNotified = true; toast('当前浏览器不支持屏幕常亮'); }
+      return;
+    }
+    wakeRequesting = true;
+    navigator.wakeLock.request('screen').then(function (sentinel) {
+      wakeRequesting = false;
+      wakeSentinel = sentinel;
+      wakeNotified = false;
+      sentinel.addEventListener('release', function () {
+        if (wakeSentinel === sentinel) wakeSentinel = null;
+      });
+      if (!wakeLockWanted()) {
+        wakeSentinel = null;
+        try { var p = sentinel.release(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+      }
+    }).catch(function () {
+      wakeRequesting = false;
+      if (wakeLockWanted() && !wakeNotified) {
+        wakeNotified = true;
+        toast('屏幕常亮未能启用，可能处于省电模式');
+      }
+    });
+  }
+
+  function releaseWakeLock() {
+    if (!wakeSentinel) return;
+    var sentinel = wakeSentinel;
+    wakeSentinel = null;
+    try { var p = sentinel.release(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  }
+
+  function syncWakeLock() {
+    if (state.wakeAutoReleased) { releaseWakeLock(); return; }
+    if (wakeLockWanted()) acquireWakeLock(); else releaseWakeLock();
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') {
+      if (wakeLockWanted()) acquireWakeLock();
+      if (state.idle && state.running) paintIdleClock();
+    } else releaseWakeLock();
+  });
+  document.addEventListener('pointerdown', function () {
+    if (wakeLockWanted() && !wakeSentinel) acquireWakeLock();
+  }, { passive: true });
+
+  if (blackoutEl) blackoutEl.addEventListener('click', exitBlackout);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && burn.active) exitBlackout(); });
+
+  var shownMetrics = { total: 0, speed: 0, avg: 0 };
+
+  function paintMetrics() {
+    var total = formatBytes(shownMetrics.total, 2);
+    el.totalValue.textContent = total.value;
+    el.totalUnit.textContent = total.unit;
+
+    var speed = formatBytes(shownMetrics.speed, 2);
+    el.speedValue.textContent = speed.value;
+    el.speedUnit.textContent = speed.unit + '/s';
+    el.speedSub.textContent = '≈ ' + formatBits(shownMetrics.speed * 8);
+
+    var avgF = formatBytes(shownMetrics.avg, 2);
+    el.avgValue.textContent = avgF.value;
+    el.avgUnit.textContent = avgF.unit + '/s';
+    el.avgSub.textContent = '≈ ' + formatBits(shownMetrics.avg * 8);
+  }
+
+  function stepMetrics() {
+    var t = state.metricTarget;
+    if (!t) return;
+    var k = 0.16;
+    shownMetrics.total += (t.total - shownMetrics.total) * k;
+    shownMetrics.speed += (t.speed - shownMetrics.speed) * k;
+    shownMetrics.avg += (t.avg - shownMetrics.avg) * k;
+    if (Math.abs(t.total - shownMetrics.total) < 0.5) shownMetrics.total = t.total;
+    if (Math.abs(t.speed - shownMetrics.speed) < 0.5) shownMetrics.speed = t.speed;
+    if (Math.abs(t.avg - shownMetrics.avg) < 0.5) shownMetrics.avg = t.avg;
+    paintMetrics();
+  }
+  function tick() {
+    if (!state.running) return;
+    var now = Date.now();
+    var dt = (now - state.lastTime) / 1000;
+    if (dt > 0.05) {
+      var delta = state.total - state.lastBytes;
+      state.speedBps = delta / dt;
+      if (state.speedBps > state.peakBps) state.peakBps = state.speedBps;
+      state.lastBytes = state.total;
+      state.lastTime = now;
+    }
+    if (!state.idle) {
+      var short = MODE_META[state.mode].short;
+      var base = '运行中 · ' + short + ' · ' + state.threads + ' 线程';
+      if (state.mode === 'stream') {
+        // 全局看门狗：所有流式线程都已退出（或被浏览器静默中断）时整体重启
+        var silent = now - lastByteAt;
+        if (aliveWorkers === 0 && silent > STALL_MS + 4000) {
+          for (var i = aliveWorkers; i < state.threads; i++) startWorker();
+          setStatus(base + ' · 重连中', 'running');
+        } else if (aliveWorkers > 0 && silent > GLOBAL_STALL_MS) {
+          // 仍有连接在途但全局长时间零字节（运营商断流/网络切换/源端限流）：
+          // 不等各线程各自的超时，直接批量掐断，让所有线程立即重连。
+          lastByteAt = now;
+          abortAllStreamCtrls();
+          setStatus(base + ' · 重连中', 'running');
+        } else if (silent > 4000) {
+          setStatus(base + ' · 等待数据', 'running');
+        } else {
+          setStatus(base, 'running');
+        }
+      } else if (state.statusKey !== base) {
+        setStatus(base, 'running');
+      }
+      state.statusKey = base;
+    }
+    historySync(false);
+    updateMetrics();
+  }
+
+  // 每秒把「这一秒实际收到的字节」换算成速率入队，最多保留 300 秒，用于图表和倒计时
+  function sample() {
+    if (!state.running) return;
+    var now = Date.now();
+    var dt = state.secTime ? (now - state.secTime) / 1000 : 1;
+    if (dt <= 0) dt = 1;
+    var delta = Math.max(0, state.total - state.secBytes);
+    var rate = delta / dt;
+    state.secBytes = state.total;
+    state.secTime = now;
+    var mb = rate / 1048576;
+    // 定时器被系统降频或页面卡顿时，按实际间隔补齐每秒样本，保证 5 分钟后能凑满 300 秒窗口
+    var steps = Math.max(1, Math.min(300, Math.round(dt)));
+    for (var k = 0; k < steps; k++) state.samples.push(mb);
+    while (state.samples.length > 300) state.samples.shift();
+    // 去极值结果每秒只算一次，图表与界面复用，避免每帧重复排序
+    state.tsRateBps = trimmedRateBps();
+    updateMetrics();
+    drawChart();
+  }
+
+  // 倒计时窗口：满 10 秒用 10 秒窗口，满 60 秒改用 60 秒窗口，满 5 分钟改用 300 秒窗口（按已运行时间判断，不受定时器降频影响）
+  function trimmedWindowSize() {
+    var n = state.samples.length;
+    if (n < 10) return 0;
+    var elapsed = state.running
+      ? (Date.now() - state.startTime) / 1000
+      : (state.startTime ? (state.lastTime - state.startTime) / 1000 : 0);
+    var win = elapsed >= 300 ? 300 : (elapsed >= 60 ? 60 : 10);
+    return Math.min(win, n);
+  }
+
+  // 去除窗口内最高 2 个、最低 2 个速率后的均值（10 秒剩 6 个，60 秒剩 56 个，300 秒剩 296 个）
+  function trimmedRateBps() {
+    var win = trimmedWindowSize();
+    if (!win) return 0;
+    var arr = state.samples.slice(state.samples.length - win).sort(function (a, b) { return a - b; });
+    var keep = arr.slice(2, arr.length - 2);
+    if (!keep.length) return 0;
+    var sum = 0;
+    for (var i = 0; i < keep.length; i++) sum += keep[i];
+    return (sum / keep.length) * 1048576;
+  }
+
+  // ── 速率曲线：时间驱动的平滑动画层 ──────────────────────────────
+  // 每秒采样会让「新点、纵轴量程、基准线」同时跳变，若直接重绘整条曲线会显得突兀。
+  // 这里把三者都先缓动到目标值再绘制，并用帧步长做补偿，动画不受帧率影响；
+  // 静止/减少动态效果时直接取终值，不额外占用帧。
+  // ── 速率曲线：由真实数据连续驱动，量程无上限 ──────────────────
+  // 不再对整条历史做弹性缓动：已完成秒直接用真实采样值；只有「当前这一秒」
+  // 按真实字节增量连续描出末端，动画来自数据流本身而非人为形变。
+  // 纵轴单位随峰值自动换挡（B/s → YB/s），量程取 1/2/5×10^n 整齐阶梯并带
+  // 换挡迟滞；刻度与曲线共用同一 scale，任何时刻读数都精确一致。
+  var chartThemeKey = '';
+  var chartColors = { border: '#dcdfe6', muted: '#909399' };
+  var CHART_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
+  var chartAnim = {
+    unit: -1,        // 当前纵轴单位索引（CHART_UNITS）
+    scale: 0,        // 当前单位下的量程上限（整齐阶梯值）
+    scaleHold: 0,    // 量程下调的迟滞计时（ms）
+    baseline: 0,     // 平滑后的基准速率（MB/s）
+    live: 0,         // 末端实时速率（MB/s），按帧步长 EMA 平滑
+    ease: 0, easeTs: 0, lastTs: 0
+  };
+
+  function hexRgba(color, a) {
+    var c = String(color || '').trim();
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+    if (m) {
+      var h = m[1];
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      var n = parseInt(h, 16);
+      return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+    }
+    var r = /^rgba?\(([^)]+)\)/i.exec(c);
+    if (r) {
+      var ps = r[1].split(',').map(function (x) { return parseFloat(x) || 0; });
+      return 'rgba(' + ps[0] + ',' + ps[1] + ',' + ps[2] + ',' + a + ')';
+    }
+    return c;
+  }
+
+  // 1/2/5 × 10^n 阶梯；浮点范围内无上限，不设任何速率封顶
+  function niceMax(v) {
+    if (!(v > 0) || !isFinite(v)) return 1;
+    var e = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
+    var n = v / e;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * e;
+  }
+
+  // 单位索引 → 换算信息；div 把 MB/s 数值换成该单位下的数值
+  function chartUnitInfo(idx) {
+    return { idx: idx, div: Math.pow(1024, idx) / 1048576, label: CHART_UNITS[idx] + '/s' };
+  }
+
+  // 阶梯量程下的刻度数字：按量级给足精度，去掉无意义的尾零，始终短小精细
+  function chartTick(v) {
+    if (v >= 1e21) return v.toExponential(0).replace('e+', 'e');
+    var d = v >= 100 ? 0 : v >= 10 ? 1 : 2;
+    return v.toFixed(d).replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
+  }
+  function chartRateText(mb, u) {
+    return chartTick(mb / u.div) + ' ' + u.label;
+  }
+
+  // 单调三次 Hermite（Fritsch–Carlson）转贝塞尔：顺滑且不会冲出数据峰谷之外的假尖峰
+  function traceCurve(ctx, pts) {
+    var n = pts.length;
+    if (!n) return;
+    if (n === 1) { ctx.lineTo(pts[0].x, pts[0].y); return; }
+    var dx = [], slope = [], m = [];
+    for (var i = 0; i < n - 1; i++) {
+      dx[i] = pts[i + 1].x - pts[i].x;
+      if (dx[i] <= 0) dx[i] = 0.001;
+      slope[i] = (pts[i + 1].y - pts[i].y) / dx[i];
+    }
+    m[0] = slope[0];
+    m[n - 1] = slope[n - 2];
+    for (var j = 1; j < n - 1; j++) {
+      if (slope[j - 1] * slope[j] <= 0) {
+        m[j] = 0;
+      } else {
+        var w1 = 2 * dx[j] + dx[j - 1], w2 = dx[j] + 2 * dx[j - 1];
+        m[j] = (w1 + w2) / (w1 / slope[j - 1] + w2 / slope[j]);
+      }
+    }
+    for (var k = 0; k < n - 1; k++) {
+      var t = dx[k] / 3;
+      ctx.bezierCurveTo(
+        pts[k].x + t, pts[k].y + m[k] * t,
+        pts[k + 1].x - t, pts[k + 1].y - m[k + 1] * t,
+        pts[k + 1].x, pts[k + 1].y
+      );
+    }
+  }
+
+  function drawChart(ts) {
+    var canvas = el.canvas;
+    if (!canvas) return;
+    var now = (typeof ts === 'number') ? ts
+      : (window.performance && performance.now ? performance.now() : Date.now());
+    var wallNow = Date.now();
+    var dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    var rect = canvas.getBoundingClientRect();
+    var w = Math.max(10, rect.width);
+    var h = Math.max(10, rect.height);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    var themeKey = document.documentElement.getAttribute('data-theme') || 'light';
+    if (themeKey !== chartThemeKey) {
+      var styles = getComputedStyle(document.documentElement);
+      chartColors.border = styles.getPropertyValue('--border').trim() || '#dcdfe6';
+      chartColors.muted = styles.getPropertyValue('--muted-2').trim() || '#909399';
+      chartThemeKey = themeKey;
+    }
+    var dark = themeKey === 'dark';
+    var border = chartColors.border, muted = chartColors.muted;
+    var accent = dark ? '#2dd4bf' : '#0d9488';
+    var glowC = dark ? '#22d3ee' : '#09c2de';
+
+    var padL = 36, padR = 12, padT = 12, padB = 20;
+    var chartW = Math.max(10, w - padL - padR);
+    var chartH = Math.max(10, h - padT - padB);
+    var baseY = padT + chartH;
+    var samples = state.samples.slice(-60);
+    var animate = state.running && !state.reducedMotion;
+    var frameDt = chartAnim.lastTs ? Math.min(120, Math.max(1, now - chartAnim.lastTs)) : 16.7;
+    chartAnim.lastTs = now;
+
+    // 一次性淡入（约 320ms），之后不再影响曲线，避免整图渐显的做作感
+    if (!animate) chartAnim.ease = 1;
+    else {
+      if (!chartAnim.easeTs) chartAnim.easeTs = now;
+      var ep = Math.min(1, (now - chartAnim.easeTs) / 320);
+      chartAnim.ease = 1 - Math.pow(1 - ep, 3);
+    }
+
+    // 窗口时间轴：前 60 秒曲线从左向右生长，之后整条曲线随时间连续左移
+    var elapsed = animate ? (wallNow - state.startTime)
+      : (state.startTime ? state.lastTime - state.startTime : 0);
+    var viewNow, tipNow;
+    if (animate) {
+      viewNow = elapsed < 60000 ? state.startTime + 60000 : wallNow;
+      tipNow = wallNow;
+    } else {
+      viewNow = elapsed < 60000 ? state.startTime + 60000 : (state.lastTime || wallNow);
+      tipNow = state.lastTime || viewNow;
+    }
+    var xAt = function (sec) { return padL + chartW * (sec / 60); };
+
+    // 末端「当前这一秒」的真实速率：来自字节累计增量，按帧步长轻度平滑
+    var secTime = state.secTime || tipNow;
+    var secElapsed = (tipNow - secTime) / 1000;
+    var inst = secElapsed > 0.08
+      ? Math.max(0, (state.total - state.secBytes) / secElapsed)
+      : (state.speedBps || 0);
+    var instMB = inst / 1048576;
+    if (!animate) {
+      chartAnim.live = samples.length ? samples[samples.length - 1] : 0;
+    } else {
+      var ka = 1 - Math.exp(-frameDt / 260);
+      chartAnim.live += (instMB - chartAnim.live) * ka;
+    }
+
+    // 峰值含实时末端 → 自动换挡 → 整齐阶梯量程；上升即时、下调迟滞，量程不抖动
+    var peak = 0;
+    for (var i = 0; i < samples.length; i++) if (samples[i] > peak) peak = samples[i];
+    if (animate) peak = Math.max(peak, chartAnim.live);
+    var stableMB = (state.tsRateBps || 0) / 1048576;
+    // 还没有足够样本时用合理默认量程（MB/s 档），避免空态纵轴退化成 B/s 或刻度全 0
+    var hasData = samples.length >= 3 || (!animate && samples.length > 0);
+    var peakMB = Math.max(peak, stableMB, hasData ? 0.0001 : 0.9);
+    var u = chartUnitInfo(chartAnim.unit < 0 ? 2 : chartAnim.unit);
+    var want = niceMax(peakMB * 1.12 / u.div);
+    var guard = 0;
+    while (want > 2000 && u.idx < CHART_UNITS.length - 1 && guard++ < 12) {
+      u = chartUnitInfo(u.idx + 1);
+      want = niceMax(peakMB * 1.12 / u.div);
+    }
+    while (want < 0.8 && u.idx > 0 && hasData && guard++ < 12) {
+      u = chartUnitInfo(u.idx - 1);
+      want = niceMax(peakMB * 1.12 / u.div);
+    }
+    if (chartAnim.unit !== u.idx || chartAnim.scale <= 0) {
+      chartAnim.unit = u.idx;
+      chartAnim.scale = want;
+      chartAnim.scaleHold = 0;
+      if (el.chartUnitLabel) el.chartUnitLabel.textContent = u.label;
+    } else if (want > chartAnim.scale) {
+      chartAnim.scale = want;
+      chartAnim.scaleHold = 0;
+    } else if (want < chartAnim.scale) {
+      chartAnim.scaleHold += frameDt;
+      if (chartAnim.scaleHold > 1400) { chartAnim.scale = want; chartAnim.scaleHold = 0; }
+    } else {
+      chartAnim.scaleHold = 0;
+    }
+    var scale = chartAnim.scale;   // 刻度与曲线共用，读数始终一致
+
+    // 基准线仅做很短的平滑，标签取同一平滑值，位置与文字不脱节
+    var kb = animate ? 1 - Math.exp(-frameDt / 420) : 1;
+    chartAnim.baseline += (stableMB - chartAnim.baseline) * kb;
+    var baseMB = chartAnim.baseline;
+
+    ctx.save();
+    ctx.globalAlpha = chartAnim.ease;
+    ctx.font = '9px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillStyle = muted;
+    ctx.lineWidth = 1;
+
+    // 纵轴单位单独标注在左上角，刻度永远只写短小的阶梯数值
+    ctx.textAlign = 'left';
+    ctx.fillText(u.label, padL + 2, 9);
+
+    ctx.strokeStyle = hexRgba(border, 0.9);
+    ctx.setLineDash([2, 5]);
+    for (var g = 0; g <= 4; g++) {
+      var y = padT + chartH * g / 4;
+      ctx.beginPath();
+      ctx.moveTo(padL, y + 0.5);
+      ctx.lineTo(padL + chartW, y + 0.5);
+      ctx.stroke();
+      ctx.textAlign = 'right';
+      ctx.fillText(chartTick(scale * (1 - g / 4)), padL - 4, y + 3);
+    }
+    ctx.setLineDash([]);
+    ctx.strokeStyle = hexRgba(border, 0.45);
+    for (var sec = 0; sec <= 60; sec += 10) {
+      var tx = xAt(sec);
+      ctx.beginPath();
+      ctx.moveTo(tx + 0.5, padT);
+      ctx.lineTo(tx + 0.5, baseY);
+      ctx.stroke();
+      var label;
+      if (elapsed > 60000) label = sec === 60 ? '现在' : '-' + (60 - sec) + 's';
+      else label = sec + 's';
+      ctx.textAlign = sec === 0 ? 'left' : (sec === 60 ? 'right' : 'center');
+      ctx.fillText(label, tx, baseY + 12);
+    }
+    ctx.textAlign = 'left';
+
+    // 真实采样值直接映射到刻度；末端点按当前时刻连续落笔
+    var pts = [];
+    var n = samples.length;
+    for (var p = 0; p < n; p++) {
+      var t = secTime - (n - 1 - p) * 1000;
+      var x = padL + chartW * (1 - (viewNow - t) / 60000);
+      if (x < padL - 2 || x > padL + chartW + 2) continue;
+      var ratio = Math.max(0, Math.min(1, samples[p] / u.div / scale));
+      pts.push({ x: x, y: baseY - ratio * chartH });
+    }
+    if (animate) {
+      var lx = padL + chartW * (1 - (viewNow - tipNow) / 60000);
+      var lr = Math.max(0, Math.min(1, chartAnim.live / u.div / scale));
+      pts.push({ x: Math.max(padL, Math.min(padL + chartW, lx)), y: baseY - lr * chartH });
+    }
+
+    if (!pts.length) {
+      ctx.setLineDash([2, 6]);
+      ctx.strokeStyle = hexRgba(border, 1);
+      ctx.beginPath();
+      ctx.moveTo(padL, baseY - 0.5);
+      ctx.lineTo(padL + chartW, baseY - 0.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'center';
+      ctx.fillText(state.running ? '正在采集第 1 秒…' : '开始测试后按秒记录，前 60 秒逐秒递进',
+        padL + chartW / 2, padT + chartH / 2);
+      ctx.restore();
+      return;
+    }
+
+    // 极淡的采样刻度，只作节奏感，不与曲线争视觉重点
+    ctx.fillStyle = hexRgba(glowC, 0.09);
+    var slot = chartW / 60;
+    var barW = Math.max(1.4, Math.min(3, slot * 0.4));
+    for (var b = 0; b < pts.length; b++) {
+      var bh = baseY - pts[b].y;
+      if (bh > 0.6) ctx.fillRect(pts[b].x - barW / 2, pts[b].y, barW, bh);
+    }
+
+    // 面积：三段渐隐，随曲线连续生长
+    var grad = ctx.createLinearGradient(0, padT, 0, baseY);
+    grad.addColorStop(0, hexRgba(glowC, 0.3));
+    grad.addColorStop(0.55, hexRgba(glowC, 0.1));
+    grad.addColorStop(1, hexRgba(glowC, 0));
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, baseY);
+    ctx.lineTo(pts[0].x, pts[0].y);
+    traceCurve(ctx, pts);
+    ctx.lineTo(pts[pts.length - 1].x, baseY);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // 柔光底层 + 主渐变线，双层描边让折线更细腻
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    traceCurve(ctx, pts);
+    ctx.strokeStyle = hexRgba(glowC, 0.14);
+    ctx.lineWidth = 7;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.shadowColor = hexRgba(glowC, 0.5);
+    ctx.shadowBlur = 12;
+    ctx.stroke();
+    ctx.restore();
+
+    var line = ctx.createLinearGradient(padL, 0, padL + chartW, 0);
+    line.addColorStop(0, hexRgba(glowC, 0.55));
+    line.addColorStop(0.55, accent);
+    line.addColorStop(1, glowC);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    traceCurve(ctx, pts);
+    ctx.strokeStyle = line;
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.shadowColor = hexRgba(glowC, 0.45);
+    ctx.shadowBlur = 5;
+    ctx.stroke();
+    ctx.restore();
+
+    // 倒计时基准线：位置与文字同取平滑值，保持读数一致
+    if (baseMB / u.div > 0.0001) {
+      var sy = baseY - Math.min(1, baseMB / u.div / scale) * chartH;
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = hexRgba(glowC, 0.72);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, sy);
+      ctx.lineTo(padL + chartW, sy);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = accent;
+      ctx.textAlign = 'right';
+      ctx.fillText('基准 ' + chartRateText(baseMB, u), padL + chartW - 3, sy - 4);
+      ctx.textAlign = 'left';
+    }
+
+    // 末端光点：静态柔光环 + 发光点，不做呼吸脉动
+    var last = pts[pts.length - 1];
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, 6.4, 0, Math.PI * 2);
+    ctx.strokeStyle = hexRgba(glowC, 0.16);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, 3.1, 0, Math.PI * 2);
+    ctx.fillStyle = glowC;
+    ctx.shadowColor = hexRgba(glowC, 0.9);
+    ctx.shadowBlur = 10;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+
+  function connectionType() {
+    try {
+      var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      return c && c.type ? String(c.type).toLowerCase() : '';
+    } catch (e) { return ''; }
+  }
+
+  function isDirectedSource() {
+    var label = (state.current && state.current.label) || '';
+    return /定向/.test(label) && !/非定向/.test(label);
+  }
+
+  function networkUsageText() {
+    var t = connectionType();
+    if (t === 'wifi') return '当前使用 WiFi';
+    if (t === 'ethernet') return '当前使用有线接入';
+    if (isDirectedSource()) return '当前使用定向资源';
+    if (t === 'cellular' || t === '2g' || t === '3g' || t === '4g' || t === '5g') return '当前使用数据流量';
+    var ua = navigator.userAgent || '';
+    if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(ua)) return '当前使用数据流量';
+    return '当前使用有线接入';
+  }
+
+  function enterIdleProtection() {
+    document.documentElement.classList.add('is-low-power');
+    // 先记下用户原来的开关，空转结束后恢复，不能把用户设置改掉还存进本机
+    state.idleRestore = {
+      autoStart: state.autoStart,
+      burnIn: state.burnIn,
+      wakeLock: state.wakeLock
+    };
+    if (state.autoStart) {
+      state.autoStart = false;
+      el.optAutoStart.checked = false;
+    }
+    state.burnIn = true;
+    state.wakeLock = true;
+    state.wakeAutoReleased = false;
+    wakeNotified = false;
+    el.optBurnIn.checked = true;
+    updateWakeLockUI();
+    saveSettings();
+  }
+
+  function startTest(trigger) {
+    if (state.running) return;
+    var idle = !!(state.current && state.current.idle);
+    var url = state.current && state.current.url;
+    if (!idle) {
+      if (!url || !/^https?:\/\//i.test(url)) {
+        toast('请选择一个有效的测速源');
+        return;
+      }
+      if (url.indexOf('http://') === 0) {
+        toast('该链接为 http，https 页面无法直接请求，请换用 https 链接');
+        return;
+      }
+    }
+    state.idle = idle;
+    if (idle) {
+      state.idleTargetMs = idleTargetValue();
+      state.limitBytes = 0;
+      enterIdleProtection();
+      toast(state.idleTargetMs
+        ? '无链接空转：屏幕常亮与防烧屏已开启，' + formatClock(state.idleTargetMs) + ' 后自动允许息屏'
+        : '无链接空转：屏幕常亮与防烧屏已开启');
+    } else {
+      state.idleTargetMs = 0;
+      toast(networkUsageText());
+      updateLimit();
+    }
+    state.running = true;
+    state.total = 0;
+    shownMetrics.total = 0;
+    shownMetrics.speed = 0;
+    shownMetrics.avg = 0;
+    state.lastBytes = 0;
+    state.lastTime = Date.now();
+    state.startTime = Date.now();
+    state.idleDeadline = state.idleTargetMs ? state.startTime + state.idleTargetMs : 0;
+    state.speedBps = 0;
+    state.peakBps = 0;
+    state.requests = 0;
+    state.fails = 0;
+    state.idleFails = 0;
+    state.samples = [];
+    chartAnim.unit = -1;
+    chartAnim.scale = 0;
+    chartAnim.scaleHold = 0;
+    chartAnim.baseline = 0;
+    chartAnim.live = 0;
+    chartAnim.ease = 0;
+    chartAnim.easeTs = 0;
+    chartAnim.lastTs = 0;
+    state.tsRateBps = 0;
+    state.secBytes = 0;
+    state.secTime = Date.now();
+    state.errorShown = false;
+    state.runId++;
+    resetFlowGuards();
+    state.xhrs = [];
+    state.controller = window.AbortController ? new AbortController() : null;
+    el.startButton.classList.add('is-running', 'is-launching');
+    if (el.toolCard) el.toolCard.classList.add('is-running');
+    setTimeout(function () { el.startButton.classList.remove('is-launching'); }, 320);
+    el.startButton.setAttribute('aria-label', '停止测试');
+    setStatus(idle ? '运行中 · 无链接空转 · 不请求资源'
+      : '运行中 · ' + MODE_META[state.mode].short + ' · ' + state.threads + ' 线程', 'running');
+    historyStart(trigger);
+    updateMetrics();
+    drawChart();
+    if (!idle) {
+      if (state.mode === 'stream') probeSourceSize(url);
+      for (var i = 0; i < state.threads; i++) startWorker();
+    }
+    if (idle) {
+      state.uiTimer = setInterval(idleClock, state.idleTargetMs ? 1000 : 60000);
+      if (state.idleTargetMs) state.idleEndTimer = setTimeout(idleTimerEnd, state.idleTargetMs);
+    } else {
+      state.uiTimer = setInterval(tick, 1000);
+      state.chartTimer = setInterval(sample, 1000);
+      startChartAnimation();
+    }
+    state.wakeAutoReleased = false;
+    updateWakeLockUI();
+    syncWakeLock();
+    scheduleAutoBurn();
+  }
+
+  // 空转时不跑每秒统计与图表，黑屏期间也不刷新；带亮屏计时时每秒只改时间文字
+  function idleClock() {
+    if (!state.running || !state.idle || burn.active) return;
+    paintIdleClock();
+  }
+
+  function paintIdleClock() {
+    var now = Date.now();
+    var elapsed = now - state.startTime;
+    el.runtime.textContent = formatClock(elapsed);
+    if (state.idleTargetMs) {
+      el.timeValue.textContent = formatClock(Math.max(0, state.idleDeadline - now));
+      el.timeSub.textContent = '目标 ' + formatClock(state.idleTargetMs) + ' · ' + formatWallClock(state.idleDeadline) + ' 熄屏';
+    } else {
+      el.timeValue.textContent = formatClock(elapsed);
+      el.timeSub.textContent = '无链接空转 · 保持页面在前台';
+    }
+  }
+
+  function idleTimerEnd() {
+    state.idleEndTimer = 0;
+    if (!state.running || !state.idle) return;
+    var target = state.idleTargetMs;
+    stopTest(true, true, 'idle');
+    setStatus('亮屏计时结束', '');
+    el.timeSub.textContent = '目标 ' + formatClock(target) + ' · 已结束';
+    el.totalSub.textContent = '亮屏计时结束';
+    toast('亮屏计时结束，屏幕常亮已关闭，可以息屏了');
+  }
+
+  function startChartAnimation() {
+    if (state.chartRaf) return;
+    if (state.reducedMotion) { drawChart(); return; }
+    var lastPaint = 0;
+    var loop = function (ts) {
+      if (!state.running) { state.chartRaf = 0; return; }
+      if (ts - lastPaint > 24) {
+        lastPaint = ts;
+        stepMetrics();
+        drawChart(ts);
+      }
+      state.chartRaf = window.requestAnimationFrame(loop);
+    };
+    state.chartRaf = window.requestAnimationFrame(loop);
+  }
+
+  function stopTest(auto, silent, reason) {
+    cancelAutoBurn();
+    if (!state.running) return;
+    var wasIdle = state.idle;
+    if (burn.active) exitBlackout();
+    else exitBurnFullscreen();
+    state.running = false;
+    state.idle = false;
+    document.documentElement.classList.remove('is-low-power');
+    if (wasIdle) {
+      var prev = state.idleRestore;
+      state.idleRestore = null;
+      state.burnIn = prev ? !!prev.burnIn : false;
+      state.wakeLock = prev ? !!prev.wakeLock : false;
+      state.autoStart = prev ? !!prev.autoStart : false;
+      state.wakeAutoReleased = false;
+      el.optBurnIn.checked = state.burnIn;
+      el.optWakeLock.checked = state.wakeLock;
+      el.optAutoStart.checked = state.autoStart;
+      updateWakeLockUI();
+      syncWakeLock();
+      saveSettings();
+    }
+    state.lastTime = Date.now();
+    if (state.controller) {
+      try { state.controller.abort(); } catch (e) {}
+      state.controller = null;
+    }
+    for (var x = 0; x < state.xhrs.length; x++) {
+      try { state.xhrs[x].abort(); } catch (e) {}
+    }
+    state.xhrs = [];
+    clearInterval(state.uiTimer);
+    clearInterval(state.chartTimer);
+    state.uiTimer = null;
+    state.chartTimer = null;
+    if (state.idleEndTimer) { clearTimeout(state.idleEndTimer); state.idleEndTimer = 0; }
+    state.idleTargetMs = 0;
+    state.idleDeadline = 0;
+    if (state.chartRaf) {
+      window.cancelAnimationFrame(state.chartRaf);
+      state.chartRaf = 0;
+    }
+    state.speedBps = 0;
+    el.startButton.classList.remove('is-running');
+    if (el.toolCard) el.toolCard.classList.remove('is-running');
+    el.startButton.classList.add('is-stopping');
+    setTimeout(function () { el.startButton.classList.remove('is-stopping'); }, 240);
+    el.startButton.setAttribute('aria-label', '开始测试');
+    if (!silent) setStatus(auto ? '已达到目标流量' : '已停止', auto ? 'running' : '');
+    historyFinish(reason || (auto ? 'limit' : 'manual'));
+    updateMetrics();
+    drawChart();
+    if (auto && state.limitBytes && (wakeLockWanted() || wakeSentinel)) {
+      state.wakeAutoReleased = true;
+      releaseWakeLock();
+      updateWakeLockUI();
+    }
+    if (auto && !silent) toast(state.wakeAutoReleased
+      ? '已达到目标流量，测试已自动停止，屏幕常亮已解除'
+      : '已达到目标流量，测试已自动停止');
+  }
+
+
+  el.sourceTrigger.addEventListener('click', function () {
+    if (state.popoverOpen) closePopover();
+    else openPopover();
+  });
+
+  el.sourceSearch.addEventListener('input', function () {
+    renderSourceOptions(el.sourceSearch.value.trim());
+  });
+
+  el.sourceOptions.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-url],[data-idle]');
+    if (!btn) return;
+    if (btn.hasAttribute('data-idle')) { selectSource(IDLE_SOURCE); return; }
+    selectSource({
+      url: btn.getAttribute('data-url'),
+      label: btn.getAttribute('data-label'),
+      site: btn.getAttribute('data-site'),
+      siteName: ''
+    });
+  });
+
+  document.addEventListener('click', function (e) {
+    if (!state.popoverOpen) return;
+    if (!inEventPath(e, el.sourcePopover) && !inEventPath(e, el.sourceTrigger)) closePopover();
+  });
+
+  document.getElementById('useCustom').addEventListener('click', function () {
+    var url = el.customUrl.value.trim();
+    if (!/^https?:\/\//i.test(url)) { toast('请输入 http(s) 开头的直链'); return; }
+    selectSource({ url: url, label: '自定义链接', site: '自定义', siteName: '自定义' });
+    el.customUrl.value = url;
+  });
+
+  document.getElementById('copyCurrent').addEventListener('click', function () {
+    var url = state.current && state.current.url;
+    if (!url) { toast('空转模式没有可复制的链接'); return; }
+    copyText(url).then(function (ok) { toast(ok ? '当前资源链接已复制' : '复制失败，请手动选择'); });
+  });
+
+  el.startButton.addEventListener('click', function () {
+    el.startButton.classList.remove('is-rippling');
+    void el.startButton.offsetWidth;
+    el.startButton.classList.add('is-rippling');
+    setTimeout(function () { el.startButton.classList.remove('is-rippling'); }, 700);
+    if (state.running) stopTest(false);
+    else {
+      startTest();
+      if (state.running && state.burnIn) requestBurnFullscreen();
+    }
+  });
+
+  el.threadRange.addEventListener('input', function () { setThreads(el.threadRange.value); });
+  el.limitInput.addEventListener('input', updateLimit);
+  el.limitInput.addEventListener('blur', function () {
+    var v = limitValueOf();
+    if (String(v) !== el.limitInput.value) el.limitInput.value = String(v);
+    updateLimit();
+    enforceLimitTarget();
+  });
+  el.limitInput.addEventListener('change', enforceLimitTarget);
+  el.limitUnit.addEventListener('change', function () { updateLimit(); enforceLimitTarget(); });
+  el.customUrl.addEventListener('input', saveSettings);
+  el.idleInput.addEventListener('input', saveSettings);
+  el.idleUnit.addEventListener('change', saveSettings);
+  document.getElementById('resetSettings').addEventListener('click', resetSettings);
+
+  el.settingsBtn.addEventListener('click', function () {
+    if (state.settingsOpen) closeSettings(); else openSettings();
+  });
+
+  el.optAutoStart.addEventListener('change', function () {
+    state.autoStart = el.optAutoStart.checked;
+    var conflictBurn = state.autoStart && state.burnIn;
+    if (conflictBurn) {
+      state.burnIn = false;
+      el.optBurnIn.checked = false;
+      cancelAutoBurn();
+      exitBurnFullscreen();
+      updateWakeLockUI();
+      syncWakeLock();
+    }
+    saveSettings();
+    if (conflictBurn) toast('与自动息屏冲突');
+    else toast(state.autoStart ? '已开启：打开页面自动运行' : '已关闭页面自动运行');
+  });
+
+  el.optWakeLock.addEventListener('change', function () {
+    if (state.burnIn) { el.optWakeLock.checked = true; return; }
+    state.wakeAutoReleased = false;
+    state.wakeLock = el.optWakeLock.checked;
+    wakeNotified = false;
+    saveSettings();
+    if (state.wakeLock) { toast('屏幕常亮已开启'); syncWakeLock(); }
+    else { releaseWakeLock(); toast('屏幕常亮已关闭'); }
+  });
+
+  el.optBurnIn.addEventListener('change', function () {
+    state.burnIn = el.optBurnIn.checked;
+    var conflictAuto = state.burnIn && state.autoStart;
+    if (conflictAuto) {
+      state.autoStart = false;
+      el.optAutoStart.checked = false;
+    }
+    if (state.burnIn) {
+      state.wakeAutoReleased = false;
+      wakeNotified = false;
+    }
+    updateWakeLockUI();
+    saveSettings();
+    syncWakeLock();
+    if (state.burnIn) {
+      if (conflictAuto) {
+        toast('与自动运行冲突');
+        if (state.running) { closeSettings(); requestBurnFullscreen(); scheduleAutoBurn(); }
+      } else if (state.running) {
+        closeSettings();
+        requestBurnFullscreen();
+        scheduleAutoBurn();
+        toast('已开启：立即全屏，5 秒后进入黑屏');
+      } else toast('已开启：点击启动立即全屏，5 秒后黑屏');
+    } else {
+      cancelAutoBurn();
+      exitBurnFullscreen();
+      toast('已关闭防烧屏自动黑屏');
+    }
+  });
+
+  el.customListBtn.addEventListener('click', function () {
+    if (state.customOpen) closeCustomPopover(); else openCustomPopover();
+  });
+
+  el.historyBtn.addEventListener('click', function () {
+    closeSettings();
+    openHistory();
+  });
+
+  el.historyClose.addEventListener('click', closeHistory);
+
+  el.historyOverlay.addEventListener('click', function (e) {
+    if (e.target === el.historyOverlay) closeHistory();
+  });
+
+  el.historyTabs.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-hist-filter]');
+    if (!btn) return;
+    state.historyFilter = btn.getAttribute('data-hist-filter');
+    state.historyClearAt = 0;
+    resetHistoryClearButton();
+    renderHistory();
+  });
+
+  el.historyClear.addEventListener('click', clearHistory);
+
+  window.addEventListener('pagehide', historySuspend);
+  window.addEventListener('pageshow', function () {
+    var h = state.history;
+    if (h && h.active) delete h.active.interruptedAt;
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') historySuspend();
+  });
+
+  document.getElementById('customAdd').addEventListener('click', addCustomSource);
+  el.customLink.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); addCustomSource(); }
+  });
+  el.customName.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); addCustomSource(); }
+  });
+
+  el.customList.addEventListener('click', function (e) {
+    var apply = e.target.closest('[data-apply]');
+    if (apply) { applyCustomSource(Number(apply.getAttribute('data-apply'))); return; }
+    var rename = e.target.closest('[data-rename]');
+    if (rename) { state.customEdit = Number(rename.getAttribute('data-rename')); renderCustomList(); return; }
+    var save = e.target.closest('[data-save]');
+    if (save) {
+      var input = document.getElementById('customEditInput');
+      commitCustomName(Number(save.getAttribute('data-save')), input ? input.value : '');
+      return;
+    }
+    var del = e.target.closest('[data-del]');
+    if (del) removeCustomSource(Number(del.getAttribute('data-del')));
+  });
+
+  el.customList.addEventListener('keydown', function (e) {
+    if (!e.target.classList || !e.target.classList.contains('custom-input')) return;
+    if (e.key === 'Enter') { e.preventDefault(); commitCustomName(state.customEdit, e.target.value); }
+    else if (e.key === 'Escape') { e.preventDefault(); state.customEdit = -1; renderCustomList(); }
+  });
+
+  document.addEventListener('click', function (e) {
+    if (state.settingsOpen && !inEventPath(e, el.settingsPopover) && !inEventPath(e, el.settingsBtn)) closeSettings();
+    if (state.customOpen && !inEventPath(e, el.customPopover) && !inEventPath(e, el.customListBtn)) closeCustomPopover();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (state.historyOpen) { closeHistory(); return; }
+    if (state.settingsOpen) closeSettings();
+    if (state.customOpen) closeCustomPopover();
+    if (state.popoverOpen) closePopover();
+  });
+
+  document.querySelector('.mode-switch').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-mode]');
+    if (!btn) return;
+    setMode(btn.getAttribute('data-mode'));
+  });
+
+  window.addEventListener('scroll', function () {
+    document.getElementById('appHeader').classList.toggle('is-scrolled', window.scrollY > 4);
+  }, { passive: true });
+
+  window.addEventListener('resize', function () { drawChart(); });
+
+  var themeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function applySystemTheme() {
+    document.documentElement.setAttribute('data-theme', themeQuery && themeQuery.matches ? 'dark' : 'light');
+    drawChart();
+  }
+  if (themeQuery) {
+    if (themeQuery.addEventListener) themeQuery.addEventListener('change', applySystemTheme);
+    else if (themeQuery.addListener) themeQuery.addListener(applySystemTheme);
+  }
+
+  var restored = restoreSettings();
+  state.customSources = loadCustomSources();
+  state.history = loadHistory();
+  if (state.history.finalized) {
+    delete state.history.finalized;
+    saveHistory();
+  }
+  updateHistoryBadge();
+  updateModeUI();
+  setThreads(state.threads);
+  updateLimit();
+  updateSourceUI();
+  if (restored && typeof restored.customUrl === 'string' && restored.customUrl) {
+    el.customUrl.value = restored.customUrl;
+  }
+  renderSourceOptions('');
+  // 测速源搜索提示里的资源条数由数据驱动，避免增删资源后提示与实际不一致
+  el.sourceSearch.placeholder = '搜索 ' + ALL.length + ' 条资源链接（名称 / 域名 / 类型）';
+  renderCustomList();
+  drawChart();
+  state.hydrated = true;
+  // 首次访问把当前默认源写入本地设置，之后以本地记录为准，站点默认源不再覆盖
+  if (!restored) saveSettings();
+  var conflictAuto = state.autoStart && state.burnIn;
+  if (conflictAuto) {
+    state.autoStart = false;
+    el.optAutoStart.checked = false;
+  }
+  updateWakeLockUI();
+  if (conflictAuto) saveSettings();
+  syncWakeLock();
+  el.saveHint.textContent = restored ? '已恢复上次设置 · 更改会自动保存在本机' : '更改会自动保存在本机';
+  if (state.autoStart) {
+    setTimeout(function () { if (!state.running) startTest('auto'); }, 700);
+  }
+})();
+</script>
+<script>
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  var secure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  if (!secure) return;
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+})();
+</script>
+<script>
+(function () {
+  // 云端版本检查：在线静默拉取 version.json；有新版本时在设置齿轮显示红点、
+  // 并在设置二级页底部给出更新条目，由用户点击后更新框架。离线/失败不提示。
+  if (!/^https?:$/.test(location.protocol) || !('fetch' in window)) return;
+  var LOCAL_VER = (typeof APP_VERSION === 'string') ? APP_VERSION : '0';
+  var LOCAL_HASH = (typeof APP_HASH === 'string') ? APP_HASH.toLowerCase().slice(0, 8) : '';
+  var dot = document.getElementById('updateDot');
+  var action = document.getElementById('updateAction');
+  var tag = document.getElementById('updateTag');
+  var titleEl = document.getElementById('updateTitle');
+  var localEl = document.getElementById('updateLocal');
+  var remoteEl = document.getElementById('updateRemote');
+  var noteEl = document.getElementById('updateNote');
+  var settingsBtn = document.getElementById('settingsBtn');
+  var updating = false;
+
+  function parts(v) {
+    return String(v || '0').split('.').map(function (n) { return parseInt(n, 10) || 0; });
+  }
+  function isNewer(remote, local) {
+    var a = parts(remote), b = parts(local);
+    var len = Math.max(a.length, b.length);
+    for (var i = 0; i < len; i++) {
+      if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+    }
+    return false;
+  }
+  function applyUpdate() {
+    if (updating || !action || action.disabled) return;
+    updating = true;
+    action.disabled = true;
+    if (tag) tag.textContent = '更新中…';
+    var reloaded = false;
+    function reload() { if (!reloaded) { reloaded = true; location.reload(); } }
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (reg) reg.update().catch(function () {});
+      }).catch(function () {});
+      navigator.serviceWorker.addEventListener('controllerchange', reload);
+    }
+    // 兜底：即使没有新的 SW 控制器切换，也在短延迟后强制刷新拉取新框架
+    setTimeout(reload, 1800);
+  }
+  // 以 index.html 构建哈希前 8 位为准；云端无哈希时回退到版本号比较
+  function render(v) {
+    if (!action) return;
+    var remoteHash = String(v.hash || '').toLowerCase().slice(0, 8);
+    var hashDiff = !!(remoteHash && LOCAL_HASH && remoteHash !== LOCAL_HASH);
+    var verDiff = isNewer(v.version, LOCAL_VER);
+    var hasUpdate = hashDiff || (!remoteHash && verDiff);
+
+    action.hidden = false;
+    if (localEl) localEl.textContent = '版本 ' + (LOCAL_HASH || LOCAL_VER);
+
+    // 云端版本号与本地不一致时，在哈希版本号下方单独列出
+    if (remoteEl) {
+      if (v.version && v.version !== LOCAL_VER) {
+        remoteEl.hidden = false;
+        remoteEl.textContent = '云端版本 ' + v.version;
+      } else {
+        remoteEl.hidden = true;
+      }
+    }
+    if (noteEl) {
+      if (hasUpdate && v.note) {
+        noteEl.hidden = false;
+        noteEl.textContent = v.note;
+      } else {
+        noteEl.hidden = true;
+        noteEl.textContent = '';
+      }
+    }
+
+    if (hasUpdate) {
+      if (dot) dot.hidden = false;
+      action.classList.remove('is-latest');
+      if (titleEl) titleEl.textContent = '云端已更新';
+      if (tag) { tag.hidden = false; tag.textContent = '立即更新'; }
+      action.disabled = false;
+      action.setAttribute('aria-label', '云端已更新，点击后立即更新框架');
+      if (settingsBtn) settingsBtn.setAttribute('aria-label', '设置，检测到新版本可更新');
+    } else {
+      if (dot) dot.hidden = true;
+      action.classList.add('is-latest');
+      if (titleEl) titleEl.textContent = '本地框架已是最新';
+      if (tag) tag.hidden = true;
+      action.disabled = true;
+      action.removeAttribute('aria-label');
+      if (settingsBtn) settingsBtn.setAttribute('aria-label', '设置');
+    }
+  }
+  if (action) action.addEventListener('click', applyUpdate);
+
+  function check() {
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 6000) : null;
+    fetch('version.json?cb=' + Date.now(), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error('bad'); return r.json(); })
+      .then(function (v) {
+        if (timer) clearTimeout(timer);
+        if (!v) return;
+        render(v);
+      })
+      .catch(function () { if (timer) clearTimeout(timer); });
+  }
+  if (document.readyState === 'complete') setTimeout(check, 1500);
+  else window.addEventListener('load', function () { setTimeout(check, 1500); });
+})();
+</script>
+</body>
+</html>
