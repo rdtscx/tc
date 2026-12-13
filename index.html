@@ -1098,8 +1098,8 @@ html.is-low-power *, html.is-low-power *::before, html.is-low-power *::after { a
 
 <script src="sources.js"></script>
 <script>
-var APP_VERSION = '20261213.1';
-var APP_HASH = '23f85e68'; // 构建时写入 index.html 内容 SHA-256 的前 8 位，作为本地框架版本指纹
+var APP_VERSION = '20261213.2';
+var APP_HASH = '0725e4e1'; // 构建时写入 index.html 内容 SHA-256 的前 8 位，作为本地框架版本指纹
 
 </script>
 <script>
@@ -2692,7 +2692,7 @@ var APP_HASH = '23f85e68'; // 构建时写入 index.html 内容 SHA-256 的前 8
     }
 
     // 备用线路可能比主源慢，给更宽松的首字节时间，避免反复超时重启建不起流
-    armStall(useFallback ? 10000 : TTFB_MS);
+    armStall(useFallback ? 7000 : TTFB_MS);
 
     var res;
     try {
