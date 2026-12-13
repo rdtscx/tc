@@ -1098,8 +1098,8 @@ html.is-low-power *, html.is-low-power *::before, html.is-low-power *::after { a
 
 <script src="sources.js"></script>
 <script>
-var APP_VERSION = '20261212.12';
-var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8 位，作为本地框架版本指纹
+var APP_VERSION = '20261213.1';
+var APP_HASH = '23f85e68'; // 构建时写入 index.html 内容 SHA-256 的前 8 位，作为本地框架版本指纹
 
 </script>
 <script>
@@ -2450,7 +2450,7 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
   var STALL_MS = 6000;        // 没有 chunk 间隔样本时的默认断流判定
   var STALL_MIN_MS = 3000;    // 高速网络下最快判定：连续无数据这么久即重连
   var STALL_MAX_MS = 7000;    // 慢网络下放宽上限，避免把正常的大块间隔误判为断流
-  var TTFB_MS = 8000;         // 发出请求后这么久拿不到响应头 -> 判定连接卡死
+  var TTFB_MS = 6000;         // 发出请求后这么久拿不到响应头 -> 判定连接卡死（缩短切换空窗）
   var GLOBAL_STALL_MS = 6000; // 全部线程合计这么久没有任何字节 -> 批量掐断重连
   var CHUNK_BYTES = 16 * 1024 * 1024; // 已知文件大小时每条流单次只取 16MB 分片
   var srcSize = 0;            // 当前源的文件大小（从 Content-Length 学到，用于分片）
@@ -2459,7 +2459,55 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
   var lastByteAt = 0;         // 最近一次收到数据的时刻
   var stallStreak = 0;        // 连续断流次数，用于提示
   var fullCtrls = [];         // 正在整包下载的请求，学到文件大小后立刻掐掉改成分片
-  var activeCtrls = [];       // 所有在途流式请求的控制器（含分片），用于全局批量掐断
+  var activeCtrls = [];       // 所有在途流式请求的控制器（含分片），用于分批掐断
+  // —— 主源停滞应急 ——
+  // 旧实现里 8 条线程共用同一个 URL、同一种 Range 分片形态，且重启延迟集中在
+  // 120~400ms：源端一限流就是「全体同时断流 → 集体重连 → 再全体断流」的方波，
+  // 页面和系统栏都归零，只能等源端自己恢复。这里改为分批错峰 + 形态混合 +
+  // 主源长时间无数据时把一部分线程临时切到已验证的备用线路。
+  var fallbackPool = [];      // 已逐条验证可跨域的备用测速流（按 host 去重）
+  var emergencyOn = false;    // 主源停滞时启用备用线路
+  var emergencyUntil = 0;
+  var stallEvents = [];       // 最近 30 秒的断流时刻
+  var lastGlobalAbortAt = 0;
+  var lastMainByteAt = 0;  // 主源最近一次收到数据的时刻（用于主源恢复后立即退出应急）
+  var lastEmergencyAt = 0; // 应急提示节流
+  var lastProbeAt = 0;     // 应急期间周期性探测主源是否已恢复
+  function silentMs() { return lastByteAt ? Date.now() - lastByteAt : 0; }
+  function buildFallbackPool(mainUrl) {
+    var mainHost = '';
+    try { mainHost = new URL(mainUrl || '').host; } catch (e) {}
+    var seen = {};
+    fallbackPool = [];
+    for (var i = 0; i < ALL.length && fallbackPool.length < 8; i++) {
+      var it = ALL[i];
+      if (it.kind !== 'stream' || !URL_LABEL[it.url]) continue;
+      var h = '';
+      try { h = new URL(it.url).host; } catch (e) { continue; }
+      if (!h || h === mainHost || seen[h]) continue;
+      seen[h] = 1;
+      fallbackPool.push(it.url);
+    }
+  }
+  function enterEmergency() {
+    if (emergencyOn || !state.running || state.idle || state.mode !== 'stream') return;
+    if (!fallbackPool.length) return;
+    emergencyOn = true;
+    emergencyUntil = Date.now() + 60000;
+    var now = Date.now();
+    if (now - lastEmergencyAt > 120000) {
+      lastEmergencyAt = now;
+      toast('主源暂无数据，已自动启用备用线路');
+    }
+    // 只掐一半：另一半连接继续在主源上传数，掐掉的一半错峰重启后走备用线路
+    abortSomeStreamCtrls(0.5);
+  }
+  function noteStall() {
+    var now = Date.now();
+    stallEvents.push(now);
+    while (stallEvents.length && now - stallEvents[0] > 30000) stallEvents.shift();
+    if (stallEvents.length >= 2 || silentMs() > 3500) enterEmergency();
+  }
   function resetFlowGuards() {
     // srcSize / rangeOK 与具体链接绑定，换源时由 selectSource 重置，这里保留即可
     aliveWorkers = 0;
@@ -2467,6 +2515,13 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
     stallStreak = 0;
     fullCtrls = [];
     activeCtrls = [];
+    emergencyOn = false;
+    emergencyUntil = 0;
+    stallEvents = [];
+    lastGlobalAbortAt = 0;
+    lastMainByteAt = 0;
+    lastProbeAt = 0;
+    buildFallbackPool(state.current && state.current.url);
   }
   function abortFullDownloads() {
     if (!fullCtrls.length) return;
@@ -2474,19 +2529,20 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
     fullCtrls = [];
     for (var i = 0; i < list.length; i++) { try { list[i].abort(); } catch (e) {} }
   }
-  // 网络切换/全局停滞时，一次性掐断所有在途连接；各线程的 abort 回调会自行计数与重连
-  function abortAllStreamCtrls() {
+  // 分批掐断：全局停滞时只掐最旧的一部分，其余连接继续传数，避免「全体归零」。
+  // 各线程的 abort 回调会自行计数与错峰重连。
+  function abortSomeStreamCtrls(frac) {
     if (!activeCtrls.length) return;
-    var list = activeCtrls;
-    activeCtrls = [];
-    for (var i = 0; i < list.length; i++) { try { list[i].abort(); } catch (e) {} }
+    var take = Math.max(1, Math.ceil(activeCtrls.length * (frac == null ? 0.5 : frac)));
+    var cut = activeCtrls.splice(0, take);
+    for (var i = 0; i < cut.length; i++) { try { cut[i].abort(); } catch (e) {} }
   }
-  // 网络恢复（Wi-Fi/蜂窝切换、VPN 重连）后旧连接多已失效，立即批量重连，不必等超时
+  // 网络恢复（Wi-Fi/蜂窝切换、VPN 重连）后旧连接多已失效，此时才全部重连
   if (window.addEventListener) {
     window.addEventListener('online', function () {
       if (!state.running || state.idle || state.mode !== 'stream') return;
       lastByteAt = Date.now();
-      abortAllStreamCtrls();
+      abortSomeStreamCtrls(1);
     });
   }
 
@@ -2523,7 +2579,8 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
       var len = Number(r.headers.get('content-length') || 0);
       if (len > 0 && !srcSize) {
         srcSize = len;
-        if (rangeOK && srcSize > CHUNK_BYTES * 2) abortFullDownloads();
+        // 不再 abortFullDownloads()：混合形态下整包线程是有意保留的另一条腿，
+        // 全部掐掉改分片会让 8 条线程又变成同一种请求，重新造成集体断流。
       }
     }).catch(function () {});
   }
@@ -2531,7 +2588,12 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
   function streamWorker() {
     if (!state.running) return;
     var runId = state.runId;
-    var url = state.current.url;
+    var seq = state.requests;
+    var useFallback = emergencyOn && Date.now() < emergencyUntil
+      && fallbackPool.length > 0 && (seq % 2 === 0);
+    var url = useFallback
+      ? addCacheBuster(fallbackPool[(seq >> 1) % fallbackPool.length])
+      : state.current.url;
     var gctrl = state.controller;
     var local = window.AbortController ? new AbortController() : null;
     if (gctrl && gctrl.signal) {
@@ -2576,17 +2638,27 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
         // fullCtrls / activeCtrls 移除，否则每次断流重连都会留下失效控制器。
         close();
         stallStreak++;
+        // 分片请求卡住时本轮直接关掉分片，不必等 abort 触发 catch 才被动降级
+        if (usedRange) rangeOK = false;
+        noteStall();
         try { if (local) local.abort(); } catch (e) {}
-        if (stallStreak === 6) toast('测速源长时间没有数据，已自动重连；仍然无数据请换源');
         restartLater();
       }, ms);
     }
     function restartLater() {
       if (!state.running) return;
+      // 按线程序号错峰：旧实现所有线程都在 120~400ms 内重启，形成惊群，
+      // 一旦源端限流就是整批同时失败、整批同时等待（页面归零的主因）。
+      var delay = 100 + (seq % Math.max(1, state.threads)) * 130 + Math.round(Math.random() * 120);
       setTimeout(function () {
         // runId 变了说明已经切换到新一轮，旧线程不能再拉起新线程（否则线程会越叠越多）
         if (state.running && state.runId === runId && aliveWorkers < state.threads) startWorker();
-      }, 120 + Math.round(Math.random() * 280));
+      }, delay);
+    }
+    // 备用线路失败不计入主源故障，直接换下一条备用线路重试
+    function workerFail(e) {
+      if (useFallback) { restartLater(); return; }
+      handleWorkerError(e, runId);
     }
     function close() {
       if (closed) { clearStall(); return false; }
@@ -2607,22 +2679,26 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
       referrerPolicy: 'no-referrer'
     };
     if (local) opts.signal = local.signal;
-    // 已知文件大小时改用 Range 分片：每次从随机位置只取 16MB，
-    // 避免 8 条线程反复整包下载同一个文件被判为异常流量
-    if (rangeOK && srcSize > CHUNK_BYTES * 2) {
+    // 混合请求形态：一半线程用 Range 分片（避免整包反复下载被判异常流量），
+    // 另一半线程整包下载。源端对某一形态限流时另一形态仍在持续供数，
+    // 不会出现「全体同时归零」的方波。备用线路一律走整包，减少被限流的形态数。
+    var useRange = !useFallback && rangeOK && srcSize > CHUNK_BYTES * 2 && (seq % 2 === 0);
+    var usedRange = !!useRange;
+    if (useRange) {
       var start = Math.floor(Math.random() * Math.max(1, srcSize - CHUNK_BYTES));
       opts.headers = { Range: 'bytes=' + start + '-' + (start + CHUNK_BYTES - 1) };
-    } else if (local) {
+    } else if (local && !useFallback) {
       fullCtrls.push(local);
     }
 
-    armStall(TTFB_MS);
+    // 备用线路可能比主源慢，给更宽松的首字节时间，避免反复超时重启建不起流
+    armStall(useFallback ? 10000 : TTFB_MS);
 
     var res;
     try {
       res = fetch(url, opts);
     } catch (e) {
-      if (close()) handleWorkerError(e, runId);
+      if (close()) workerFail(e);
       return;
     }
     res.then(function (response) {
@@ -2642,13 +2718,8 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
         var len = Number(response.headers.get('content-length') || 0);
         if (len > 0) {
           srcSize = len;
-          // 已知大小：整包下载的请求（含自己）全部掐掉，立刻改走 16MB 分片
-          if (rangeOK && srcSize > CHUNK_BYTES * 2) {
-            abortFullDownloads();
-            close();
-            restartLater();
-            return;
-          }
+          // 学到大小后不掐断在途请求：本连接继续读完，新起的线程按混合形态
+          // 自行选择分片或整包，避免一次集体切换造成流量空窗。
         }
       }
       if (!response.body || !response.body.getReader) throw new Error('响应不支持流式读取');
@@ -2671,6 +2742,7 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
             return;
           }
           if (result.value && result.value.byteLength) {
+            if (!useFallback) lastMainByteAt = Date.now();
             addBytes(result.value.byteLength);
             if (!state.running) {
               cancelReader();
@@ -2684,7 +2756,7 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
           return pump();
         }, function (err) {
           cancelReader();
-          if (close()) handleWorkerError(err, runId);
+          if (close()) workerFail(err);
         });
       }
       return pump();
@@ -2692,14 +2764,19 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
       if (!close()) return;
       // Range 相关失败（预检被拒等）不算源故障，关掉分片重试
       if (opts.headers) { rangeOK = false; restartLater(); return; }
-      handleWorkerError(e, runId);
+      workerFail(e);
     });
   }
 
   function xhrWorker() {
     if (!state.running) return;
+    var seq = state.requests;
     state.requests++;
-    var url = addCacheBuster(state.current.url);
+    var useFallback = emergencyOn && Date.now() < emergencyUntil
+      && fallbackPool.length > 0 && (seq % 2 === 0);
+    var url = addCacheBuster(useFallback
+      ? fallbackPool[(seq >> 1) % fallbackPool.length]
+      : state.current.url);
     var xhr = new XMLHttpRequest();
     var requestCap = xhrRequestCap();
     var lastLoaded = 0;
@@ -2729,6 +2806,8 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
       if (finished) return;
       finished = true;
       settle(false);
+      // 备用线路失败不计主源故障，直接换下一条备用线路
+      if (useFallback) { if (state.running) startWorker(); return; }
       if (state.running) handleWorkerError(err || new Error('XHR 请求失败'));
     }
 
@@ -2768,16 +2847,17 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
     if (runId != null && runId !== state.runId) return;
     if (e && e.name === 'AbortError') {
       // 浏览器因网络切换、连接被重置而中断：以前直接 return，这条线程就永久退出
+      // 随机错峰，避免一整批线程在同一毫秒重新发起请求
       setTimeout(function () {
         if (state.running && (runId == null || runId === state.runId) && aliveWorkers < state.threads) startWorker();
-      }, 300);
+      }, 200 + Math.round(Math.random() * 700));
       return;
     }
     if (navigator.onLine === false) {
       // 断网/网络切换：不计源故障、不触发整体停止，等待恢复；online 事件会立即重连
       setTimeout(function () {
         if (state.running && (runId == null || runId === state.runId) && aliveWorkers < state.threads) startWorker();
-      }, 1000);
+      }, 600 + Math.round(Math.random() * 800));
       return;
     }
     state.fails++;
@@ -3107,21 +3187,34 @@ var APP_HASH = '1f72f06b'; // 构建时写入 index.html 内容 SHA-256 的前 8
       var short = MODE_META[state.mode].short;
       var base = '运行中 · ' + short + ' · ' + state.threads + ' 线程';
       if (state.mode === 'stream') {
-        // 全局看门狗：所有流式线程都已退出（或被浏览器静默中断）时整体重启
         var silent = now - lastByteAt;
-        if (aliveWorkers === 0 && silent > STALL_MS + 4000) {
-          for (var i = aliveWorkers; i < state.threads; i++) startWorker();
-          setStatus(base + ' · 重连中', 'running');
-        } else if (aliveWorkers > 0 && silent > GLOBAL_STALL_MS) {
-          // 仍有连接在途但全局长时间零字节（运营商断流/网络切换/源端限流）：
-          // 不等各线程各自的超时，直接批量掐断，让所有线程立即重连。
-          lastByteAt = now;
-          abortAllStreamCtrls();
+        // 主源持续无数据：尽早启用备用线路（emergencyOn 内部幂等，且只掐一半连接）
+        if (silent > 4000 && !emergencyOn) enterEmergency();
+        // 主源恢复供数后立即退出应急，让新线程回到高速主源；
+        // 已在备用线路上正常下载的连接不掐断，自然读完即可。
+        if (emergencyOn && (now > emergencyUntil
+            || (lastMainByteAt && now - lastMainByteAt < 3000))) emergencyOn = false;
+        // 应急连接可能长时间不结束（大文件慢流），不会自然产生新请求去探测主源；
+        // 每 5 秒只掐最旧的 1/4 连接，新的线程一半回主源，主源一恢复就能及时回落。
+        if (emergencyOn && now - lastProbeAt > 5000) {
+          lastProbeAt = now;
+          abortSomeStreamCtrls(0.25);
+        }
+        // 每秒补足在途线程：旧实现只在 aliveWorkers===0 且 silent>10s 时补，
+        // 线程一断就是十几秒空窗，这正是「隔段时间才自动又开始运行」的来源。
+        // 只补线程、不改状态文字，避免正常运行时状态栏反复闪动
+        for (var w = aliveWorkers; w < state.threads; w++) startWorker();
+        if (aliveWorkers > 0 && silent > GLOBAL_STALL_MS
+                   && now - lastGlobalAbortAt > 3000) {
+          // 仍有连接在途但全局长时间零字节：只掐最旧的一半，其余继续传数；
+          // 不再 lastByteAt = now，否则把真实停滞掩盖掉，应急线路也不会被启用。
+          lastGlobalAbortAt = now;
+          abortSomeStreamCtrls(0.5);
           setStatus(base + ' · 重连中', 'running');
         } else if (silent > 4000) {
-          setStatus(base + ' · 等待数据', 'running');
+          setStatus(base + (emergencyOn ? ' · 备用线路' : ' · 等待数据'), 'running');
         } else {
-          setStatus(base, 'running');
+          setStatus(base + (emergencyOn ? ' · 备用线路' : ''), 'running');
         }
       } else if (state.statusKey !== base) {
         setStatus(base, 'running');
