@@ -1102,8 +1102,8 @@ html.is-low-power *, html.is-low-power *::before, html.is-low-power *::after { a
 
 <script src="sources.js"></script>
 <script>
-var APP_VERSION = '20261224.7';
-var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8 位，作为本地框架版本指纹
+var APP_VERSION = '20261227.1';
+var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8 位，作为本地框架版本指纹
 
 </script>
 <script>
@@ -1177,6 +1177,7 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     idleEndTimer: 0,
     total: 0,
     startTime: 0,
+    activeMs: 0,       // 正常运行（速率 > 0）累计时长；0 速率断流期间不计入，防止平均速度被压低
     lastBytes: 0,
     lastTime: 0,
     speedBps: 0,
@@ -1187,6 +1188,8 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     samples: [],
     runSeries: [],     // 本次运行全程每秒速率（MB/s），不裁剪，用于历史记录全流程概览
     tsRateBps: 0,
+    chartBaseBps: 0,
+    trimInfo: { win: 0, valid: 0, keep: 0 },
     secBytes: 0,
     secTime: 0,
     controller: null,
@@ -1567,6 +1570,7 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
       startedAt: startedAt,
       endedAt: endedAt,
       durationMs: Math.max(0, Number(raw.durationMs) || (endedAt - startedAt)),
+      activeMs: Math.max(0, Number(raw.activeMs) || 0),
       bytes: bytes,
       requests: Math.max(0, Number(raw.requests) || 0),
       fails: Math.max(0, Number(raw.fails) || 0),
@@ -1608,7 +1612,9 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
           active.durationMs = active.endedAt - active.startedAt;
           active.bytes = Math.max(0, Number(d.active.bytes) || 0);
           active.reason = 'interrupt';
-          active.avgBps = active.durationMs > 0 ? active.bytes / (active.durationMs / 1000) : 0;
+          active.avgBps = active.activeMs > 0
+            ? active.bytes / (active.activeMs / 1000)
+            : (active.durationMs > 0 ? active.bytes / (active.durationMs / 1000) : 0);
           if (active.durationMs >= 1000 || active.bytes > 0) h.runs.push(active);
           h.finalized = true;
         }
@@ -1656,6 +1662,7 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
       startedAt: now,
       updatedAt: now,
       bytes: 0,
+      activeMs: 0,
       requests: 0,
       fails: 0,
       mode: state.mode,
@@ -1683,6 +1690,7 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     var a = h.active;
     a.updatedAt = Date.now();
     a.bytes = Math.max(0, state.total);
+    a.activeMs = state.activeMs;
     a.requests = state.requests;
     a.fails = state.fails;
     a.peakBps = state.peakBps;
@@ -1698,6 +1706,7 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     var a = h.active;
     a.updatedAt = Date.now();
     a.bytes = Math.max(0, state.total);
+    a.activeMs = state.activeMs;
     a.requests = state.requests;
     a.fails = state.fails;
     a.series = state.runSeries.slice();
@@ -1713,10 +1722,11 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     a.endedAt = Math.max(now, a.startedAt);
     a.durationMs = a.endedAt - a.startedAt;
     a.bytes = Math.max(0, state.total);
+    a.activeMs = state.activeMs;
     a.requests = state.requests;
     a.fails = state.fails;
     a.peakBps = state.peakBps;
-    a.avgBps = a.durationMs > 0 ? a.bytes / (a.durationMs / 1000) : 0;
+    a.avgBps = a.activeMs > 0 ? a.bytes / (a.activeMs / 1000) : 0;
     // 不足 1 秒就结束的运行还没有逐秒样本，用整次平均速率补一个点，保证曲线始终可见
     if (!state.runSeries.length && a.avgBps > 0) {
       state.runSeries.push(a.avgBps / 1048576);
@@ -1767,9 +1777,10 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     var modeName = MODE_META[run.mode] ? MODE_META[run.mode].name : '未知方式';
     var bytes = active ? state.total : run.bytes;
     var dur = active ? Date.now() - run.startedAt : run.durationMs;
-    var avg = active
-      ? (dur > 0 ? bytes / (dur / 1000) : 0)
-      : (run.avgBps || (run.durationMs ? run.bytes / (run.durationMs / 1000) : 0));
+    var activeMs = active ? state.activeMs : (run.activeMs || 0);
+    var avg = activeMs > 0
+      ? bytes / (activeMs / 1000)
+      : (run.avgBps || 0);
     var peak = active ? state.peakBps : (run.peakBps || 0);
     var requests = active ? state.requests : run.requests;
     var fails = active ? state.fails : run.fails;
@@ -1888,11 +1899,12 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
   function renderHistoryStats() {
     if (!el.historyStats) return;
     var h = state.history || emptyHistory();
-    var totalBytes = 0, totalMs = 0, peak = 0, requests = 0, fails = 0;
+    var totalBytes = 0, totalMs = 0, totalActiveMs = 0, peak = 0, requests = 0, fails = 0;
     for (var i = 0; i < h.runs.length; i++) {
       var r = h.runs[i];
       totalBytes += r.bytes;
       totalMs += r.durationMs;
+      totalActiveMs += r.activeMs || 0;
       requests += r.requests;
       fails += r.fails;
       if (r.peakBps > peak) peak = r.peakBps;
@@ -1900,18 +1912,19 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     if (h.active) {
       totalBytes += state.running ? state.total : h.active.bytes;
       totalMs += Math.max(0, Date.now() - h.active.startedAt);
+      totalActiveMs += state.activeMs;
       requests += state.running ? state.requests : (h.active.requests || 0);
       fails += state.running ? state.fails : (h.active.fails || 0);
       if (state.running && state.peakBps > peak) peak = state.peakBps;
       else if ((h.active.peakBps || 0) > peak) peak = h.active.peakBps;
     }
     var count = h.runs.length + (h.active ? 1 : 0);
-    var avg = totalMs > 0 ? totalBytes / (totalMs / 1000) : 0;
+    var avg = totalActiveMs > 0 ? totalBytes / (totalActiveMs / 1000) : 0;
     var bf = formatBytes(totalBytes, 2);
     var pf = formatBytes(peak, 2);
 
     el.historyStats.innerHTML =
-      historyStatCard('累计流量', bf.value, bf.unit, '平均 ' + formatSpeed(avg)) +
+      historyStatCard('累计流量', bf.value, bf.unit, '有效平均 ' + formatSpeed(avg)) +
       historyStatCard('运行次数', String(count), '次', (h.active ? '含进行中 1 次 · ' : '') + '已完成 ' + h.runs.length + ' 次') +
       historyStatCard('累计时长', formatClock(totalMs), '', count ? '平均每次 ' + formatClock(totalMs / count) : '暂无运行数据') +
       historyStatCard('峰值速度', pf.value, pf.unit + '/s', '单次最高瞬时速率') +
@@ -2594,7 +2607,8 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
 
   function updateMetrics() {
     var elapsed = state.running ? Date.now() - state.startTime : (state.startTime ? state.lastTime - state.startTime : 0);
-    var avg = elapsed > 0 ? state.total / (elapsed / 1000) : 0;
+    // 平均速度只按正常运行（速率 > 0）的累计时长计算，0 速率断流期间不计入，避免数值被压低
+    var avg = state.activeMs > 0 ? state.total / (state.activeMs / 1000) : 0;
     if (state.running && !state.reducedMotion) {
       state.metricTarget = { total: state.total, speed: state.speedBps, avg: avg };
     } else {
@@ -2618,9 +2632,11 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     el.runtime.textContent = formatClock(elapsed);
 
     // 设了目标流量时，「时间」改为到达目标的剩余用时倒计时；未设目标才显示已用时长
-    // 倒计时用的速率不是原始平均速度：满 10 秒改用最近 10 秒去除 2 高 2 低的均值，满 60 秒改用 60 秒窗口，满 5 分钟改用 300 秒窗口
+    // 倒计时用的速率不是原始平均速度：满 10 秒改用最近 10 秒剔除 0 速率后去 2 高 2 低的均值，满 60 秒改用 60 秒窗口，满 5 分钟改用 300 秒窗口
     var stable = state.limitBytes ? (state.tsRateBps || (state.running ? 0 : trimmedRateBps())) : 0;
     var rate = stable > 0 ? stable : avg;
+    // 图表基准线与倒计时同源：窗口内全为 0 速率时回退到有效平均速度，不画 0 基准
+    state.chartBaseBps = state.tsRateBps > 0 ? state.tsRateBps : (avg > 0 ? avg : 0);
     var timeSub;
     if (state.idle) {
       if (state.idleTargetMs && state.idleDeadline) {
@@ -2666,12 +2682,14 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
         el.rateNote.innerHTML = '亮屏计时：到点自动关闭屏幕常亮，空转期间不产生流量';
       } else if (!state.limitBytes) {
         el.rateNote.innerHTML = '倒计时基准：未设目标流量，图表显示最近 60 秒每秒速率';
-      } else if (win) {
+      } else if (win && stable > 0) {
+        var ti = state.trimInfo || { valid: 0, keep: 0 };
         el.rateNote.innerHTML = '倒计时基准 <b>' + formatSpeed(stable) +
-          '</b> · 最近 ' + win + ' 秒去极值（去除最高 2、最低 2，保留 ' + (win - 4) + ' 个）';
+          '</b> · 最近 ' + win + ' 秒剔除 0 速率后取 ' + ti.valid + ' 个有效样本' +
+          (ti.valid > 4 ? '（去最高 2、最低 2，保留 ' + ti.keep + ' 个）' : '');
       } else {
-        el.rateNote.innerHTML = '倒计时基准：未满 10 秒，暂用平均速度 <b>' +
-          formatSpeed(avg) + '</b>';
+        el.rateNote.innerHTML = (win ? '倒计时基准：暂无有效速率，' : '倒计时基准：未满 10 秒，') +
+          '暂用有效平均速度 <b>' + formatSpeed(avg) + '</b>';
       }
     }
     el.requests.textContent = state.requests;
@@ -2894,7 +2912,11 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     if (dt > 0.05) {
       var delta = state.total - state.lastBytes;
       state.speedBps = delta / dt;
-      if (state.speedBps > state.peakBps) state.peakBps = state.speedBps;
+      // 仅正常运行（有实际字节增量）的时段计入有效时长；0 速率断流期间不累计
+      if (delta > 0) {
+        state.activeMs += dt * 1000;
+        if (state.speedBps > state.peakBps) state.peakBps = state.speedBps;
+      }
       state.lastBytes = state.total;
       state.lastTime = now;
     }
@@ -2955,15 +2977,25 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     return Math.min(win, n);
   }
 
-  // 去除窗口内最高 2 个、最低 2 个速率后的均值（10 秒剩 6 个，60 秒剩 56 个，300 秒剩 296 个）
+  // 倒计时基准：先剔除窗口内速率为 0 的断流样本，再去除最高 2、最低 2 个速率求均值。
+  // 0 速率只保留在逐秒曲线中如实展示，不参与任何速度计算，避免短暂断流拉低基准。
   function trimmedRateBps() {
     var win = trimmedWindowSize();
+    state.trimInfo = { win: win, valid: 0, keep: 0 };
     if (!win) return 0;
-    var arr = state.samples.slice(state.samples.length - win).sort(function (a, b) { return a - b; });
-    var keep = arr.slice(2, arr.length - 2);
-    if (!keep.length) return 0;
+    var windowSamples = state.samples.slice(state.samples.length - win);
+    var arr = [];
+    for (var i = 0; i < windowSamples.length; i++) {
+      if (windowSamples[i] > 0) arr.push(windowSamples[i]);
+    }
+    arr.sort(function (a, b) { return a - b; });
+    state.trimInfo.valid = arr.length;
+    if (!arr.length) return 0;
+    // 有效样本不足 5 个时无法两头各去 2 个，直接取全部有效样本的均值
+    var keep = arr.length > 4 ? arr.slice(2, arr.length - 2) : arr;
+    state.trimInfo.keep = keep.length;
     var sum = 0;
-    for (var i = 0; i < keep.length; i++) sum += keep[i];
+    for (var j = 0; j < keep.length; j++) sum += keep[j];
     return (sum / keep.length) * 1048576;
   }
 
@@ -3138,7 +3170,7 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     var peak = 0;
     for (var i = 0; i < samples.length; i++) if (samples[i] > peak) peak = samples[i];
     if (animate) peak = Math.max(peak, chartAnim.live);
-    var stableMB = (state.tsRateBps || 0) / 1048576;
+    var stableMB = (state.chartBaseBps || 0) / 1048576;
     // 还没有足够样本时用合理默认量程（MB/s 档），避免空态纵轴退化成 B/s 或刻度全 0
     var hasData = samples.length >= 3 || (!animate && samples.length > 0);
     var peakMB = Math.max(peak, stableMB, hasData ? 0.0001 : 0.9);
@@ -3406,6 +3438,7 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     }
     state.running = true;
     state.total = 0;
+    state.activeMs = 0;
     shownMetrics.total = 0;
     shownMetrics.speed = 0;
     shownMetrics.avg = 0;
@@ -3429,6 +3462,8 @@ var APP_HASH = '4d920658'; // 构建时写入 index.html 内容 SHA-256 的前 8
     chartAnim.easeTs = 0;
     chartAnim.lastTs = 0;
     state.tsRateBps = 0;
+    state.chartBaseBps = 0;
+    state.trimInfo = { win: 0, valid: 0, keep: 0 };
     state.secBytes = 0;
     state.secTime = Date.now();
     state.errorShown = false;

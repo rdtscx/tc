@@ -5,7 +5,7 @@
    - 同源导航与静态资源：network-first，在线取最新并写缓存，离线回退缓存；
    - 跨域字体/样式/脚本等框架依赖：stale-while-revalidate，首次访问后离线可用；
    - 测速/下载/Range/视频/图片等大流量请求一律不拦截、不缓存，避免污染流量统计与缓存容量。 */
-var VERSION = 'tc-shell-v34';
+var VERSION = 'tc-shell-v35';
 var CACHE = 'tc-cache-' + VERSION;
 var ROOT_URL = new URL('./', self.location).href;
 var SHELL_URL = new URL('./index.html', self.location).href;
