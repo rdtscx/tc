@@ -588,17 +588,18 @@ body.hist-open { overflow: hidden; }
 .limit-line select:focus { border-color: var(--blue); }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes card-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-@keyframes top-flow { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-@keyframes dot-pulse { 0% { box-shadow: 0 0 0 0 rgba(103, 194, 58, .45); } 70% { box-shadow: 0 0 0 6px rgba(103, 194, 58, 0); } 100% { box-shadow: 0 0 0 0 rgba(103, 194, 58, 0); } }
-@keyframes dot-pulse-cyan { 0% { box-shadow: 0 0 0 0 rgba(9, 194, 222, .45); } 70% { box-shadow: 0 0 0 5px rgba(9, 194, 222, 0); } 100% { box-shadow: 0 0 0 0 rgba(9, 194, 222, 0); } }
-@keyframes halo-breathe { 0%, 100% { transform: scale(.92); opacity: .5; } 50% { transform: scale(1.08); opacity: 1; } }
-@keyframes start-ripple { from { transform: scale(.74); opacity: .85; } to { transform: scale(1.26); opacity: 0; } }
+@keyframes top-flow { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes dot-pulse { 0% { box-shadow: 0 0 0 0 rgba(103, 194, 58, .42); } 68% { box-shadow: 0 0 0 5px rgba(103, 194, 58, 0); } 100% { box-shadow: 0 0 0 0 rgba(103, 194, 58, 0); } }
+@keyframes dot-pulse-cyan { 0% { box-shadow: 0 0 0 0 rgba(9, 194, 222, .42); } 68% { box-shadow: 0 0 0 5px rgba(9, 194, 222, 0); } 100% { box-shadow: 0 0 0 0 rgba(9, 194, 222, 0); } }
+@keyframes halo-breathe { 0%, 100% { transform: scale(.96); opacity: .38; } 50% { transform: scale(1.04); opacity: .82; } }
+@keyframes halo-breathe-stalled { 0%, 100% { transform: scale(.97); opacity: .18; } 50% { transform: scale(1.02); opacity: .42; } }
+@keyframes start-ripple { from { transform: scale(.78); opacity: .72; } to { transform: scale(1.24); opacity: 0; } }
 .tool-card { animation: card-in .46s cubic-bezier(.2, .75, .3, 1) both; }
 .tool-card.is-running::before {
   height: 3px;
-  background: linear-gradient(90deg, rgba(13, 148, 136, 0), #0d9488 28%, #09c2de 68%, rgba(9, 194, 222, 0));
+  background: linear-gradient(90deg, rgba(13, 148, 136, 0) 0%, #0d9488 26%, #09c2de 54%, #8ef1ff 70%, rgba(9, 194, 222, 0) 100%);
   background-size: 200% 100%;
-  animation: top-flow 1.5s linear infinite;
+  animation: top-flow 2.4s linear infinite;
 }
 .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
 .metric-item {
@@ -616,7 +617,7 @@ body.hist-open { overflow: hidden; }
 .run-status { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--muted-2); font-size: 11.5px; }
 .status-left { min-width: 0; display: flex; align-items: center; }
 .status-dot { width: 7px; height: 7px; flex: 0 0 7px; display: inline-block; margin-right: 6px; background: var(--muted-2); border-radius: 50%; }
-.status-dot.is-running { background: var(--green); box-shadow: 0 0 0 3px rgba(103, 194, 58, .14); animation: dot-pulse 1.8s ease-out infinite; }
+.status-dot.is-running { background: var(--green); box-shadow: 0 0 0 3px rgba(103, 194, 58, .14); animation: dot-pulse 2.2s ease-out infinite; }
 .status-dot.is-error { background: var(--red); }
 .status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status-right { flex: 0 0 auto; margin-left: 10px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
@@ -645,16 +646,23 @@ body.hist-open { overflow: hidden; }
   content: "";
   position: absolute;
   inset: -9px;
-  border: 2px solid transparent;
-  border-top-color: #09c2de;
-  border-right-color: rgba(9, 194, 222, .35);
   border-radius: 50%;
+  /* 渐变拖尾环形轨道：两端完全透明，旋转循环无接缝、无生硬弧线端点 */
+  background: conic-gradient(from 0deg,
+    rgba(9, 194, 222, 0) 0deg,
+    rgba(9, 194, 222, 0) 205deg,
+    rgba(9, 194, 222, .18) 252deg,
+    #09c2de 318deg,
+    #8ef1ff 348deg,
+    rgba(9, 194, 222, 0) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
   opacity: 0;
   pointer-events: none;
-  transition: opacity .2s ease;
+  transition: opacity .28s ease;
 }
-.start-button.is-running { box-shadow: 0 5px 13px rgba(72, 91, 237, .38), inset 0 2px 3px #7180ff; }
-.start-button.is-running::after { opacity: 1; animation: run-orbit 1.35s linear infinite; }
+.start-button.is-running { box-shadow: 0 6px 18px rgba(72, 91, 237, .42), inset 0 2px 4px #7180ff; }
+.start-button.is-running::after { opacity: 1; animation: run-orbit 1.9s linear infinite; will-change: transform; }
 .start-button.is-running .start-icon-play { display: none; }
 .start-button.is-running .start-icon-stop { display: block; }
 .start-button.is-running::before {
@@ -662,10 +670,13 @@ body.hist-open { overflow: hidden; }
   position: absolute;
   inset: -14px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(9, 194, 222, .34), rgba(9, 194, 222, 0) 68%);
-  animation: halo-breathe 1.8s ease-in-out infinite;
+  background: radial-gradient(circle, rgba(9, 194, 222, .3), rgba(9, 194, 222, 0) 68%);
+  animation: halo-breathe 2.6s ease-in-out infinite;
   pointer-events: none;
 }
+/* 连接短暂断开（速率为 0）时放缓轨道与光晕，恢复后自动回到正常节奏 */
+.start-button.is-running.is-stalled::after { opacity: .55; animation-duration: 3.8s; }
+.start-button.is-running.is-stalled::before { animation: halo-breathe-stalled 3.6s ease-in-out infinite; }
 .start-button .start-ripple {
   position: absolute;
   inset: 0;
@@ -674,12 +685,12 @@ body.hist-open { overflow: hidden; }
   opacity: 0;
   pointer-events: none;
 }
-.start-button.is-rippling .start-ripple { animation: start-ripple .68s ease-out; }
-.start-button.is-launching { animation: run-enter .28s cubic-bezier(.2, .8, .3, 1); }
-.start-button.is-stopping { animation: run-exit .22s ease-out; }
-@keyframes run-orbit { to { transform: rotate(360deg); } }
-@keyframes run-enter { 0% { transform: scale(.96); } 100% { transform: scale(1); } }
-@keyframes run-exit { 0% { transform: scale(1); } 50% { transform: scale(.97); } 100% { transform: scale(1); } }
+.start-button.is-rippling .start-ripple { animation: start-ripple .72s cubic-bezier(.16, 1, .3, 1); }
+.start-button.is-launching { animation: run-enter .3s cubic-bezier(.22, 1, .36, 1); }
+.start-button.is-stopping { animation: run-exit .24s ease-out; }
+@keyframes run-orbit { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes run-enter { 0% { transform: scale(.95); } 100% { transform: scale(1); } }
+@keyframes run-exit { 0% { transform: scale(1); } 50% { transform: scale(.975); } 100% { transform: scale(1); } }
 .chart-wrap { position: relative; height: 176px; margin-top: 8px; padding: 8px 10px 4px; background: linear-gradient(180deg, var(--surface-2), var(--surface)); border: 1px solid var(--border); border-radius: 12px; }
 .chart-wrap canvas { width: 100%; height: 100%; display: block; }
 .chart-legend { position: absolute; top: 8px; right: 12px; color: var(--muted-2); font-size: 9.5px; letter-spacing: .08em; }
@@ -1102,8 +1113,8 @@ html.is-low-power *, html.is-low-power *::before, html.is-low-power *::after { a
 
 <script src="sources.js"></script>
 <script>
-var APP_VERSION = '20261227.1';
-var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8 位，作为本地框架版本指纹
+var APP_VERSION = '20261227.2';
+var APP_HASH = '413f9d58'; // 构建时写入 index.html 内容 SHA-256 的前 8 位，作为本地框架版本指纹
 
 </script>
 <script>
@@ -2866,6 +2877,7 @@ var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8
     if (document.visibilityState === 'visible') {
       if (wakeLockWanted()) acquireWakeLock();
       if (state.idle && state.running) paintIdleClock();
+      if (state.running) startChartAnimation();
     } else releaseWakeLock();
   });
   document.addEventListener('pointerdown', function () {
@@ -2893,10 +2905,11 @@ var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8
     el.avgSub.textContent = '≈ ' + formatBits(shownMetrics.avg * 8);
   }
 
-  function stepMetrics() {
+  function stepMetrics(frameDt) {
     var t = state.metricTarget;
     if (!t) return;
-    var k = 0.16;
+    // 按帧间隔做指数补偿：不同刷新率下数字滚动速度一致，不随卡顿忽快忽慢
+    var k = 1 - Math.exp(-Math.min(120, Math.max(1, frameDt || 16.7)) / 170);
     shownMetrics.total += (t.total - shownMetrics.total) * k;
     shownMetrics.speed += (t.speed - shownMetrics.speed) * k;
     shownMetrics.avg += (t.avg - shownMetrics.avg) * k;
@@ -2921,6 +2934,8 @@ var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8
       state.lastTime = now;
     }
     if (!state.idle) {
+      // 速率为 0 的断流时段放缓按钮轨道与光晕，恢复正常速率即切回正常节奏
+      if (el.startButton) el.startButton.classList.toggle('is-stalled', state.speedBps <= 0);
       var short = MODE_META[state.mode].short;
       var base = '运行中 · ' + short + ' · ' + state.threads + ' 线程';
       if (state.statusKey !== base) {
@@ -3162,7 +3177,9 @@ var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8
     if (!animate) {
       chartAnim.live = samples.length ? samples[samples.length - 1] : 0;
     } else {
-      var ka = 1 - Math.exp(-frameDt / 260);
+      // 上升灵敏、回落柔和：断流时曲线末端自然收敛，不出现生硬直角掉落
+      var tau = instMB >= chartAnim.live ? 200 : 320;
+      var ka = 1 - Math.exp(-frameDt / tau);
       chartAnim.live += (instMB - chartAnim.live) * ka;
     }
 
@@ -3347,18 +3364,20 @@ var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8
       ctx.textAlign = 'left';
     }
 
-    // 末端光点：静态柔光环 + 发光点，不做呼吸脉动
+    // 末端光点：随实时速率平滑收放，断流时自然收敛，恢复后舒展，不做呼吸脉动
     var last = pts[pts.length - 1];
+    var level = stableMB > 0 ? Math.max(0, Math.min(1, chartAnim.live / stableMB)) : (chartAnim.live > 0 ? 1 : 0);
+    var dotScale = 0.82 + level * 0.18;
     ctx.beginPath();
-    ctx.arc(last.x, last.y, 6.4, 0, Math.PI * 2);
-    ctx.strokeStyle = hexRgba(glowC, 0.16);
+    ctx.arc(last.x, last.y, 6.4 * dotScale, 0, Math.PI * 2);
+    ctx.strokeStyle = hexRgba(glowC, 0.12 + level * 0.06);
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(last.x, last.y, 3.1, 0, Math.PI * 2);
+    ctx.arc(last.x, last.y, 3.1 * dotScale, 0, Math.PI * 2);
     ctx.fillStyle = glowC;
     ctx.shadowColor = hexRgba(glowC, 0.9);
-    ctx.shadowBlur = 10;
+    ctx.shadowBlur = 6 + level * 5;
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.restore();
@@ -3471,6 +3490,7 @@ var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8
     resetFlowGuards();
     state.xhrs = [];
     state.controller = window.AbortController ? new AbortController() : null;
+    el.startButton.classList.remove('is-stalled');
     el.startButton.classList.add('is-running', 'is-launching');
     if (el.toolCard) el.toolCard.classList.add('is-running');
     setTimeout(function () { el.startButton.classList.remove('is-launching'); }, 320);
@@ -3537,13 +3557,15 @@ var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8
 
   function startChartAnimation() {
     if (state.chartRaf) return;
-    if (state.reducedMotion) { drawChart(); return; }
+    if (state.reducedMotion || document.hidden) { drawChart(); return; }
     var lastPaint = 0;
     var loop = function (ts) {
-      if (!state.running) { state.chartRaf = 0; return; }
-      if (ts - lastPaint > 24) {
+      if (!state.running || document.hidden) { state.chartRaf = 0; return; }
+      var dt = lastPaint ? ts - lastPaint : 32;
+      // 约 30fps 重绘：移动端更稳更省电，帧间隔传给数字滚动做平滑补偿
+      if (dt > 30) {
         lastPaint = ts;
-        stepMetrics();
+        stepMetrics(dt);
         drawChart(ts);
       }
       state.chartRaf = window.requestAnimationFrame(loop);
@@ -3595,7 +3617,7 @@ var APP_HASH = 'f9e2c38e'; // 构建时写入 index.html 内容 SHA-256 的前 8
       state.chartRaf = 0;
     }
     state.speedBps = 0;
-    el.startButton.classList.remove('is-running');
+    el.startButton.classList.remove('is-running', 'is-stalled');
     if (el.toolCard) el.toolCard.classList.remove('is-running');
     el.startButton.classList.add('is-stopping');
     setTimeout(function () { el.startButton.classList.remove('is-stopping'); }, 240);
